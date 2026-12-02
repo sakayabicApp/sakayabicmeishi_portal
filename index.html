@@ -1711,6 +1711,12 @@ function findCardQuad(srcMat) {
   return bestQuad;
 }
 
+function getScanner() {
+  if (!scanner && typeof jscanify !== 'undefined') {
+    scanner = new jscanify();
+  }
+  return scanner;
+}
 // jscanify で名刺の輪郭と4隅を取得（横長・縦長モードの比率チェック付き）
 function detectCardCornersWithJscanify(srcMat) {
   const sc = getScanner();
