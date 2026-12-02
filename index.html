@@ -1713,15 +1713,17 @@ function findCardQuad(srcMat) {
 
 // jscanify で名刺の輪郭と4隅を取得（横長・縦長モードの比率チェック付き）
 function detectCardCornersWithJscanify(srcMat) {
-  const contour = scanner.findPaperContour(srcMat);
+  const sc = getScanner();
+  if (!sc) return null;
+
+  const contour = sc.findPaperContour(srcMat);
   if (!contour) return null;
 
-  const corners = scanner.getCornerPoints(contour);
+  const corners = sc.getCornerPoints(contour);
   if (!corners || !corners.topLeft || !corners.topRight || !corners.bottomRight || !corners.bottomLeft) {
     return null;
   }
 
-  // 面積と縦横比の簡易妥当性チェック（画面全体や細すぎる誤検知を除外）
   const widthTop = Math.hypot(corners.topRight.x - corners.topLeft.x, corners.topRight.y - corners.topLeft.y);
   const widthBottom = Math.hypot(corners.bottomRight.x - corners.bottomLeft.x, corners.bottomRight.y - corners.bottomLeft.y);
   const heightLeft = Math.hypot(corners.bottomLeft.x - corners.topLeft.x, corners.bottomLeft.y - corners.topLeft.y);
@@ -1729,15 +1731,38 @@ function detectCardCornersWithJscanify(srcMat) {
 
   const avgW = (widthTop + widthBottom) / 2;
   const avgH = (heightLeft + heightRight) / 2;
-  if (avgW < 80 || avgH < 80) return null;
+  if (avgW < 100 || avgH < 100) return null;
+
+  // 画面面積に対するサイズチェック（背景全体や小さすぎるノイズを除外）
+  const frameArea = srcMat.cols * srcMat.rows;
+  const approxArea = avgW * avgH;
+  if (approxArea < frameArea * 0.06 || approxArea > frameArea * 0.70) {
+    return null;
+  }
+
+  // 4隅の中心が画面中央付近にあるかチェック（極端な誤検知を除外）
+  const cx = (corners.topLeft.x + corners.topRight.x + corners.bottomRight.x + corners.bottomLeft.x) / 4;
+  const cy = (corners.topLeft.y + corners.topRight.y + corners.bottomRight.y + corners.bottomLeft.y) / 4;
+  const dxRatio = Math.abs(cx - srcMat.cols / 2) / srcMat.cols;
+  const dyRatio = Math.abs(cy - srcMat.rows / 2) / srcMat.rows;
+  if (dxRatio > 0.25 || dyRatio > 0.25) {
+    return null;
+  }
+
+  // 対辺の長さの極端な歪みチェック
+  const wDiffRatio = Math.abs(widthTop - widthBottom) / Math.max(widthTop, widthBottom);
+  const hDiffRatio = Math.abs(heightLeft - heightRight) / Math.max(heightLeft, heightRight);
+  if (wDiffRatio > 0.35 || hDiffRatio > 0.35) {
+    return null;
+  }
 
   const ratio = avgW / avgH;
   const isValidRatio = currentCardMode === 'vertical'
-    ? (ratio >= 0.40 && ratio <= 0.90)
-    : (ratio >= 1.15 && ratio <= 2.30);
+    ? (ratio >= 0.45 && ratio <= 0.80)
+    : (ratio >= 1.30 && ratio <= 2.05);
 
   return isValidRatio ? corners : null;
-}  
+}
 
 // リアルタイム認識ループ（jscanify版）
 function detectLoop() {
@@ -1747,9 +1772,16 @@ function detectLoop() {
     return;
   }
 
+  if (typeof cv === 'undefined' || !cv.imread) {
+    setTimeout(() => requestAnimationFrame(detectLoop), 200);
+    return;
+  }
+
   let fullMat = cv.imread(video);
+  let blurredMat = new cv.Mat();
   try {
-    const corners = detectCardCornersWithJscanify(fullMat);
+    cv.GaussianBlur(fullMat, blurredMat, new cv.Size(5, 5), 0);
+    const corners = detectCardCornersWithJscanify(blurredMat);
     const statusEl = document.getElementById('status-message');
     const guideEl = document.getElementById('guide-frame');
 
@@ -1775,6 +1807,7 @@ function detectLoop() {
   } catch (err) {
     console.warn("jscanify 認識待機中:", err);
   } finally {
+    blurredMat.delete();
     fullMat.delete();
   }
 
