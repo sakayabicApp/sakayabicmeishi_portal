@@ -1717,60 +1717,54 @@ function getScanner() {
   }
   return scanner;
 }
+
+  // 一時Canvasに現在のvideoフレームを描画して返す
+function captureVideoToTempCanvas() {
+  if (!video || !video.videoWidth || !video.videoHeight) return null;
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = video.videoWidth;
+  tempCanvas.height = video.videoHeight;
+  const ctx = tempCanvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+  return tempCanvas;
+}
+  
 // jscanify で名刺の輪郭と4隅を取得（横長・縦長モードの比率チェック付き）
-function detectCardCornersWithJscanify(srcMat) {
+// jscanify で名刺の4隅を取得（Canvas / Image 要素を渡す）
+function detectCardCornersWithJscanify(sourceEl) {
   const sc = getScanner();
-  if (!sc) return null;
+  if (!sc || !sourceEl) return null;
 
-  const contour = sc.findPaperContour(srcMat);
-  if (!contour) return null;
+  try {
+    const contour = sc.findPaperContour(sourceEl);
+    if (!contour) return null;
 
-  const corners = sc.getCornerPoints(contour);
-  if (!corners || !corners.topLeft || !corners.topRight || !corners.bottomRight || !corners.bottomLeft) {
+    const corners = sc.getCornerPoints(contour);
+    if (!corners || !corners.topLeft || !corners.topRight || !corners.bottomRight || !corners.bottomLeft) {
+      return null;
+    }
+
+    const widthTop = Math.hypot(corners.topRight.x - corners.topLeft.x, corners.topRight.y - corners.topLeft.y);
+    const widthBottom = Math.hypot(corners.bottomRight.x - corners.bottomLeft.x, corners.bottomRight.y - corners.bottomLeft.y);
+    const heightLeft = Math.hypot(corners.bottomLeft.x - corners.topLeft.x, corners.bottomLeft.y - corners.topLeft.y);
+    const heightRight = Math.hypot(corners.bottomRight.x - corners.topRight.x, corners.bottomRight.y - corners.topRight.y);
+
+    const avgW = (widthTop + widthBottom) / 2;
+    const avgH = (heightLeft + heightRight) / 2;
+    if (avgW < 80 || avgH < 80) return null;
+
+    const ratio = avgW / avgH;
+    const isValidRatio = currentCardMode === 'vertical'
+      ? (ratio >= 0.40 && ratio <= 0.90)
+      : (ratio >= 1.15 && ratio <= 2.30);
+
+    return isValidRatio ? corners : null;
+  } catch (e) {
     return null;
   }
-
-  const widthTop = Math.hypot(corners.topRight.x - corners.topLeft.x, corners.topRight.y - corners.topLeft.y);
-  const widthBottom = Math.hypot(corners.bottomRight.x - corners.bottomLeft.x, corners.bottomRight.y - corners.bottomLeft.y);
-  const heightLeft = Math.hypot(corners.bottomLeft.x - corners.topLeft.x, corners.bottomLeft.y - corners.topLeft.y);
-  const heightRight = Math.hypot(corners.bottomRight.x - corners.topRight.x, corners.bottomRight.y - corners.topRight.y);
-
-  const avgW = (widthTop + widthBottom) / 2;
-  const avgH = (heightLeft + heightRight) / 2;
-  if (avgW < 100 || avgH < 100) return null;
-
-  // 画面面積に対するサイズチェック（背景全体や小さすぎるノイズを除外）
-  const frameArea = srcMat.cols * srcMat.rows;
-  const approxArea = avgW * avgH;
-  if (approxArea < frameArea * 0.06 || approxArea > frameArea * 0.70) {
-    return null;
-  }
-
-  // 4隅の中心が画面中央付近にあるかチェック（極端な誤検知を除外）
-  const cx = (corners.topLeft.x + corners.topRight.x + corners.bottomRight.x + corners.bottomLeft.x) / 4;
-  const cy = (corners.topLeft.y + corners.topRight.y + corners.bottomRight.y + corners.bottomLeft.y) / 4;
-  const dxRatio = Math.abs(cx - srcMat.cols / 2) / srcMat.cols;
-  const dyRatio = Math.abs(cy - srcMat.rows / 2) / srcMat.rows;
-  if (dxRatio > 0.25 || dyRatio > 0.25) {
-    return null;
-  }
-
-  // 対辺の長さの極端な歪みチェック
-  const wDiffRatio = Math.abs(widthTop - widthBottom) / Math.max(widthTop, widthBottom);
-  const hDiffRatio = Math.abs(heightLeft - heightRight) / Math.max(heightLeft, heightRight);
-  if (wDiffRatio > 0.35 || hDiffRatio > 0.35) {
-    return null;
-  }
-
-  const ratio = avgW / avgH;
-  const isValidRatio = currentCardMode === 'vertical'
-    ? (ratio >= 0.45 && ratio <= 0.80)
-    : (ratio >= 1.30 && ratio <= 2.05);
-
-  return isValidRatio ? corners : null;
 }
 
-// リアルタイム認識ループ（jscanify版）
+// リアルタイム認識ループ
 function detectLoop() {
   if (!isDetecting) return;
   if (!video || video.readyState !== 4 || video.style.display === 'none' || !video.videoWidth || !video.videoHeight) {
@@ -1778,16 +1772,9 @@ function detectLoop() {
     return;
   }
 
-  if (typeof cv === 'undefined' || !cv.imread) {
-    setTimeout(() => requestAnimationFrame(detectLoop), 200);
-    return;
-  }
-
-  let fullMat = cv.imread(video);
-  let blurredMat = new cv.Mat();
   try {
-    cv.GaussianBlur(fullMat, blurredMat, new cv.Size(5, 5), 0);
-    const corners = detectCardCornersWithJscanify(blurredMat);
+    const tempCanvas = captureVideoToTempCanvas();
+    const corners = detectCardCornersWithJscanify(tempCanvas);
     const statusEl = document.getElementById('status-message');
     const guideEl = document.getElementById('guide-frame');
 
@@ -1811,37 +1798,40 @@ function detectLoop() {
       if (captureBtn) captureBtn.classList.remove('active');
     }
   } catch (err) {
-    console.warn("jscanify 認識待機中:", err);
-  } finally {
-    blurredMat.delete();
-    fullMat.delete();
+    console.warn("認識ループ待機中:", err);
   }
 
   setTimeout(() => requestAnimationFrame(detectLoop), 200);
 }
 
-// jscanify の extractPaper で台形補正＆切り抜きして outputCanvas に描画
-function extractCardWithJscanify(sourceCanvasOrImg, corners, mode) {
+// jscanify の extractPaper で切り抜きして outputCanvas に描画
+function extractCardWithJscanify(sourceEl, corners, mode) {
+  const sc = getScanner();
+  if (!sc || !sourceEl) return false;
+
   const cardWidth = mode === 'vertical' ? 484 : 800;
   const cardHeight = mode === 'vertical' ? 800 : 484;
 
-  // corners が渡されていれば指定4隅で補正、なければ自動検出で抽出
-  const extractedCanvas = corners
-    ? scanner.extractPaper(sourceCanvasOrImg, cardWidth, cardHeight, corners)
-    : scanner.extractPaper(sourceCanvasOrImg, cardWidth, cardHeight);
+  try {
+    const extractedCanvas = corners
+      ? sc.extractPaper(sourceEl, cardWidth, cardHeight, corners)
+      : sc.extractPaper(sourceEl, cardWidth, cardHeight);
 
-  if (!extractedCanvas) return false;
+    if (!extractedCanvas || !extractedCanvas.width || !extractedCanvas.height) return false;
 
-  const outputCanvas = document.getElementById('outputCanvas');
-  if (!outputCanvas) return false;
+    const outputCanvas = document.getElementById('outputCanvas');
+    if (!outputCanvas) return false;
 
-  outputCanvas.width = cardWidth;
-  outputCanvas.height = cardHeight;
-  const ctx = outputCanvas.getContext('2d');
-  ctx.clearRect(0, 0, cardWidth, cardHeight);
-  ctx.drawImage(extractedCanvas, 0, 0, cardWidth, cardHeight);
-  return true;
-}  
+    outputCanvas.width = cardWidth;
+    outputCanvas.height = cardHeight;
+    const ctx = outputCanvas.getContext('2d');
+    ctx.clearRect(0, 0, cardWidth, cardHeight);
+    ctx.drawImage(extractedCanvas, 0, 0, cardWidth, cardHeight);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 function sortPoints(pts) {
   pts.sort((a, b) => a.y - b.y);
@@ -1896,9 +1886,13 @@ function warpPerspective(srcMat, quadPoints, mode) {
   }
 }
 
-function cropFallbackROI(srcMat, mode = currentCardMode) {
-  const w = srcMat.cols;
-  const h = srcMat.rows;
+// 輪郭が取れない場合のガイド枠基準切り抜き（Canvas直接切り抜きで確実にクロップ）
+function cropFallbackROI(sourceCanvas, mode = currentCardMode) {
+  const outputCanvas = document.getElementById('outputCanvas');
+  if (!outputCanvas || !sourceCanvas) return;
+
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
 
   let cropW, cropH;
   if (mode === 'vertical') {
@@ -1920,17 +1914,11 @@ function cropFallbackROI(srcMat, mode = currentCardMode) {
   const startX = Math.max(0, Math.floor((w - cropW) / 2));
   const startY = Math.max(0, Math.floor((h - cropH) / 2));
 
-  const rect = new cv.Rect(startX, startY, cropW, cropH);
-  const roi = srcMat.roi(rect);
-
-  const outputCanvas = document.getElementById('outputCanvas');
-  if (outputCanvas) {
-    outputCanvas.width = cropW;
-    outputCanvas.height = cropH;
-    cv.imshow('outputCanvas', roi);
-  }
-
-  roi.delete();
+  outputCanvas.width = cropW;
+  outputCanvas.height = cropH;
+  const ctx = outputCanvas.getContext('2d');
+  ctx.clearRect(0, 0, cropW, cropH);
+  ctx.drawImage(sourceCanvas, startX, startY, cropW, cropH, 0, 0, cropW, cropH);
 }
 
 function generateShortCardId() {
@@ -1943,49 +1931,35 @@ function generateShortCardId() {
 }
   
 // 1. シャッターボタン（表面・裏面の撮影完了処理）
-captureBtn?.addEventListener('click', async () => {
+
+captureBtn?.addEventListener('click', () => {
+  const tempCanvas = captureVideoToTempCanvas();
+  if (!tempCanvas) return;
+
   if (!globalCardId) globalCardId = generateShortCardId();
   isDetecting = false;
 
-  const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = video.videoWidth; 
-  tempCanvas.height = video.videoHeight;
-  tempCanvas.getContext('2d').drawImage(video, 0, 0);
-
-  let src = cv.imread(tempCanvas);
   let success = false;
-
   if (isDetected && lastDetectedCorners) {
     success = extractCardWithJscanify(tempCanvas, lastDetectedCorners, currentCardMode);
   }
-  
   if (!success) {
-    let src = cv.imread(tempCanvas);
-    try {
-      const fallbackCorners = detectCardCornersWithJscanify(src);
-      if (fallbackCorners) {
-        success = extractCardWithJscanify(tempCanvas, fallbackCorners, currentCardMode);
-      }
-      if (!success) {
-        cropFallbackROI(src, currentCardMode);
-      }
-    } finally {
-      src.delete();
-    }
+    success = extractCardWithJscanify(tempCanvas, null, currentCardMode);
+  }
+  if (!success) {
+    cropFallbackROI(tempCanvas, currentCardMode);
   }
 
   const outputCanvas = document.getElementById('outputCanvas');
   const dataUrl = outputCanvas.toDataURL('image/jpeg', 0.9);
-  
+
   const guidePreview = document.getElementById('guidePreview');
   const previewContainer = document.getElementById('previewContainer');
   const previewFront = document.getElementById('previewFront');
   const previewBack = document.getElementById('previewBack');
 
   if (isFrontSide) {
-    // --- 表面の撮影完了 ---
     capturedImages.front = dataUrl;
-    
     if (guidePreview) {
       guidePreview.src = dataUrl;
       guidePreview.style.display = 'block';
@@ -1994,33 +1968,27 @@ captureBtn?.addEventListener('click', async () => {
       previewFront.src = dataUrl;
     }
   } else {
-    // --- 裏面の撮影完了 ---
     capturedImages.back = dataUrl;
-    isFrontSide = true; // 状態を表面（デフォルト）に戻す
-    
+    isFrontSide = true;
     if (guidePreview) guidePreview.style.display = 'none';
-    
     if (previewFront && capturedImages.front) {
       previewFront.src = capturedImages.front;
       previewFront.style.display = 'block';
     }
     if (previewBack && capturedImages.back) {
       previewBack.src = capturedImages.back;
-      previewBack.style.display = 'block'; // 裏面プレビューを確実に表示
+      previewBack.style.display = 'block';
     }
     if (previewContainer) {
       previewContainer.style.display = 'flex';
     }
   }
-  
+
   if (video) video.style.display = 'none';
   if (outputCanvas) outputCanvas.style.display = 'none';
-  
-  const guideFrame = document.getElementById('guide-frame');
   if (guideFrame) guideFrame.style.display = 'none';
-  
-  showActionUI();
 
+  showActionUI();
 });
 
 // 2. 「裏面を撮影」ボタンを押したとき
