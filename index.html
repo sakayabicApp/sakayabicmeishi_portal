@@ -1857,19 +1857,34 @@ function warpPerspective(srcMat, quadPoints, mode) {
   }
 }
 
-function cropFallbackROI(srcMat) {
-  let w = srcMat.cols;
-  let h = srcMat.rows;
+function cropFallbackROI(srcMat, mode = currentCardMode) {
+  const w = srcMat.cols;
+  const h = srcMat.rows;
 
-  let cropW = Math.floor(w * 0.82);
-  let cropH = Math.floor(cropW * 55 / 91);
-  let startX = Math.floor((w - cropW) / 2);
-  let startY = Math.floor((h - cropH) / 2);
+  let cropW, cropH;
+  if (mode === 'vertical') {
+    cropH = Math.floor(h * 0.65);
+    cropW = Math.floor(cropH * 55 / 91);
+    if (cropW > w * 0.9) {
+      cropW = Math.floor(w * 0.9);
+      cropH = Math.floor(cropW * 91 / 55);
+    }
+  } else {
+    cropW = Math.floor(w * 0.82);
+    cropH = Math.floor(cropW * 55 / 91);
+    if (cropH > h * 0.9) {
+      cropH = Math.floor(h * 0.9);
+      cropW = Math.floor(cropH * 91 / 55);
+    }
+  }
 
-  let rect = new cv.Rect(startX, startY, cropW, cropH);
-  let roi = srcMat.roi(rect);
+  const startX = Math.max(0, Math.floor((w - cropW) / 2));
+  const startY = Math.max(0, Math.floor((h - cropH) / 2));
 
-  let outputCanvas = document.getElementById('outputCanvas');
+  const rect = new cv.Rect(startX, startY, cropW, cropH);
+  const roi = srcMat.roi(rect);
+
+  const outputCanvas = document.getElementById('outputCanvas');
   if (outputCanvas) {
     outputCanvas.width = cropW;
     outputCanvas.height = cropH;
