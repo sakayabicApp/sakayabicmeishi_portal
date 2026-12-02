@@ -1070,6 +1070,8 @@
   
 </style>
   <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js"></script>
+　<script src="https://cdn.jsdelivr.net/npm/jscanify@1.2.0/src/jscanify.min.js"></script>
 
   
 </head>
@@ -1391,6 +1393,8 @@ let currentSelectedItem = null; // 現在選択中のカードデータ（編集
 let unsubscribeCards = null;  
 // 直前の裏面画像を保持しておくための変数
 let previousBackImage = null;
+const scanner = new jscanify();
+let lastDetectedCorners = null; // 検知した4隅（topLeft, topRight, bottomRight, bottomLeft）  
 
 
 
@@ -1707,10 +1711,37 @@ function findCardQuad(srcMat) {
   return bestQuad;
 }
 
-// リアルタイム認識ループ
+// jscanify で名刺の輪郭と4隅を取得（横長・縦長モードの比率チェック付き）
+function detectCardCornersWithJscanify(srcMat) {
+  const contour = scanner.findPaperContour(srcMat);
+  if (!contour) return null;
+
+  const corners = scanner.getCornerPoints(contour);
+  if (!corners || !corners.topLeft || !corners.topRight || !corners.bottomRight || !corners.bottomLeft) {
+    return null;
+  }
+
+  // 面積と縦横比の簡易妥当性チェック（画面全体や細すぎる誤検知を除外）
+  const widthTop = Math.hypot(corners.topRight.x - corners.topLeft.x, corners.topRight.y - corners.topLeft.y);
+  const widthBottom = Math.hypot(corners.bottomRight.x - corners.bottomLeft.x, corners.bottomRight.y - corners.bottomLeft.y);
+  const heightLeft = Math.hypot(corners.bottomLeft.x - corners.topLeft.x, corners.bottomLeft.y - corners.topLeft.y);
+  const heightRight = Math.hypot(corners.bottomRight.x - corners.topRight.x, corners.bottomRight.y - corners.topRight.y);
+
+  const avgW = (widthTop + widthBottom) / 2;
+  const avgH = (heightLeft + heightRight) / 2;
+  if (avgW < 80 || avgH < 80) return null;
+
+  const ratio = avgW / avgH;
+  const isValidRatio = currentCardMode === 'vertical'
+    ? (ratio >= 0.40 && ratio <= 0.90)
+    : (ratio >= 1.15 && ratio <= 2.30);
+
+  return isValidRatio ? corners : null;
+}  
+
+// リアルタイム認識ループ（jscanify版）
 function detectLoop() {
   if (!isDetecting) return;
-  // ★ 修正点: video要素が存在し、かつ実際に映像サイズが取得できる状態（ready）かチェックする
   if (!video || video.readyState !== 4 || video.style.display === 'none' || !video.videoWidth || !video.videoHeight) {
     setTimeout(() => requestAnimationFrame(detectLoop), 200);
     return;
@@ -1718,14 +1749,13 @@ function detectLoop() {
 
   let fullMat = cv.imread(video);
   try {
-    let quad = findCardQuad(fullMat);
-
+    const corners = detectCardCornersWithJscanify(fullMat);
     const statusEl = document.getElementById('status-message');
     const guideEl = document.getElementById('guide-frame');
 
-    if (quad) {
+    if (corners) {
       isDetected = true;
-      lastDetectedQuad = quad;
+      lastDetectedCorners = corners;
       if (guideEl) guideEl.classList.add('detected');
       if (statusEl) {
         statusEl.classList.add('detected');
@@ -1734,7 +1764,7 @@ function detectLoop() {
       if (captureBtn) captureBtn.classList.add('active');
     } else {
       isDetected = false;
-      lastDetectedQuad = null;
+      lastDetectedCorners = null;
       if (guideEl) guideEl.classList.remove('detected');
       if (statusEl) {
         statusEl.classList.remove('detected');
@@ -1743,14 +1773,36 @@ function detectLoop() {
       if (captureBtn) captureBtn.classList.remove('active');
     }
   } catch (err) {
-    // 万が一 OpenCV 側で読み込みエラーが出てもループを止めないための安全策
-    console.warn("OpenCV imread 待機中:", err);
-  }finally {
+    console.warn("jscanify 認識待機中:", err);
+  } finally {
     fullMat.delete();
   }
 
   setTimeout(() => requestAnimationFrame(detectLoop), 200);
 }
+
+// jscanify の extractPaper で台形補正＆切り抜きして outputCanvas に描画
+function extractCardWithJscanify(sourceCanvasOrImg, corners, mode) {
+  const cardWidth = mode === 'vertical' ? 484 : 800;
+  const cardHeight = mode === 'vertical' ? 800 : 484;
+
+  // corners が渡されていれば指定4隅で補正、なければ自動検出で抽出
+  const extractedCanvas = corners
+    ? scanner.extractPaper(sourceCanvasOrImg, cardWidth, cardHeight, corners)
+    : scanner.extractPaper(sourceCanvasOrImg, cardWidth, cardHeight);
+
+  if (!extractedCanvas) return false;
+
+  const outputCanvas = document.getElementById('outputCanvas');
+  if (!outputCanvas) return false;
+
+  outputCanvas.width = cardWidth;
+  outputCanvas.height = cardHeight;
+  const ctx = outputCanvas.getContext('2d');
+  ctx.clearRect(0, 0, cardWidth, cardHeight);
+  ctx.drawImage(extractedCanvas, 0, 0, cardWidth, cardHeight);
+  return true;
+}  
 
 function sortPoints(pts) {
   pts.sort((a, b) => a.y - b.y);
@@ -1849,19 +1901,23 @@ captureBtn?.addEventListener('click', async () => {
   let src = cv.imread(tempCanvas);
   let success = false;
 
-  if (isDetected && lastDetectedQuad) {
-    success = warpPerspective(src, lastDetectedQuad, currentCardMode);
+  if (isDetected && lastDetectedCorners) {
+    success = extractCardWithJscanify(tempCanvas, lastDetectedCorners, currentCardMode);
   }
-
+  
   if (!success) {
-    let fallbackQuad = findCardQuad(src);
-    if (fallbackQuad) {
-      success = warpPerspective(src, fallbackQuad, currentCardMode);
+    let src = cv.imread(tempCanvas);
+    try {
+      const fallbackCorners = detectCardCornersWithJscanify(src);
+      if (fallbackCorners) {
+        success = extractCardWithJscanify(tempCanvas, fallbackCorners, currentCardMode);
+      }
+      if (!success) {
+        cropFallbackROI(src, currentCardMode);
+      }
+    } finally {
+      src.delete();
     }
-  }
-
-  if (!success) {
-    cropFallbackROI(src, currentCardMode);
   }
 
   const outputCanvas = document.getElementById('outputCanvas');
