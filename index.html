@@ -50,7 +50,7 @@
      2. ページ共通・切り替え制御
      --------------------------------------------------------- */
   .page {
-    height: calc(100vh - 65px);
+    height: (100vh - 65px);
     width: 100vw;
     overflow-y: auto;
     display: none; /* 基本非表示 */
@@ -178,7 +178,7 @@
      --------------------------------------------------------- */
   #page-camera.active {
     display: block !important;
-    height: calc(100vh - 65px);
+    height: (100vh - 65px);
   }
 
   #camera-container {
@@ -1729,6 +1729,91 @@ function captureVideoToTempCanvas() {
   ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
   return tempCanvas;
 }
+
+// 4隅の歪み度合い（0に近いほど綺麗な長方形、大きいほど台形・斜め歪みが強い）を計算
+function calcCornerDistortion(corners) {
+  if (!corners) return Infinity;
+  const { topLeft: tl, topRight: tr, bottomRight: br, bottomLeft: bl } = corners;
+
+  const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+  const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+
+  const wDiff = Math.abs(topW - botW) / Math.max(topW, botW, 1);
+  const hDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH, 1);
+
+  // 対角線の長さの差も見て、極端な台形・ひし形を検知
+  const diag1 = Math.hypot(br.x - tl.x, br.y - tl.y);
+  const diag2 = Math.hypot(bl.x - tr.x, bl.y - tr.y);
+  const diagDiff = Math.abs(diag1 - diag2) / Math.max(diag1, diag2, 1);
+
+  return Math.max(wDiff, hDiff, diagDiff);
+}
+
+// 4隅を少し外側へ広げる（パディング付与：例 0.04 = 4%）
+function expandCorners(corners, paddingRatio = 0.04, maxW = Infinity, maxH = Infinity) {
+  const cx = (corners.topLeft.x + corners.topRight.x + corners.bottomRight.x + corners.bottomLeft.x) / 4;
+  const cy = (corners.topLeft.y + corners.topRight.y + corners.bottomRight.y + corners.bottomLeft.y) / 4;
+
+  const expandPt = (pt) => {
+    const dx = pt.x - cx;
+    const dy = pt.y - cy;
+    return {
+      x: Math.min(Math.max(0, cx + dx * (1 + paddingRatio)), maxW),
+      y: Math.min(Math.max(0, cy + dy * (1 + paddingRatio)), maxH)
+    };
+  };
+
+  return {
+    topLeft: expandPt(corners.topLeft),
+    topRight: expandPt(corners.topRight),
+    bottomRight: expandPt(corners.bottomRight),
+    bottomLeft: expandPt(corners.bottomLeft)
+  };
+}  
+// 4隅の外接領域から、名刺比率（91:55 / 55:91）に整えて切り抜く（台形補正を効かせすぎない経路）
+function cropCleanRectFromCorners(sourceCanvas, corners, mode = currentCardMode, paddingRatio = 0.05) {
+  const outputCanvas = document.getElementById('outputCanvas');
+  if (!outputCanvas || !sourceCanvas || !corners) return false;
+
+  const expanded = expandCorners(corners, paddingRatio, sourceCanvas.width, sourceCanvas.height);
+  const xs = [expanded.topLeft.x, expanded.topRight.x, expanded.bottomRight.x, expanded.bottomLeft.x];
+  const ys = [expanded.topLeft.y, expanded.topRight.y, expanded.bottomRight.y, expanded.bottomLeft.y];
+
+  const minX = Math.max(0, Math.floor(Math.min(...xs)));
+  const maxX = Math.min(sourceCanvas.width, Math.ceil(Math.max(...xs)));
+  const minY = Math.max(0, Math.floor(Math.min(...ys)));
+  const maxY = Math.min(sourceCanvas.height, Math.ceil(Math.max(...ys)));
+
+  let boxW = maxX - minX;
+  let boxH = maxY - minY;
+  if (boxW < 40 || boxH < 40) return false;
+
+  // 名刺比率に合わせて外接枠を微調整（名刺が切れないように大きめ基準）
+  const targetRatio = mode === 'vertical' ? (55 / 91) : (91 / 55);
+  const currentRatio = boxW / boxH;
+
+  if (currentRatio > targetRatio) {
+    // 横長すぎる場合は高さを広げる
+    boxH = Math.min(sourceCanvas.height - minY, Math.round(boxW / targetRatio));
+  } else {
+    // 縦長すぎる場合は幅を広げる
+    boxW = Math.min(sourceCanvas.width - minX, Math.round(boxH * targetRatio));
+  }
+
+  const outW = mode === 'vertical' ? 484 : 800;
+  const outH = mode === 'vertical' ? 800 : 484;
+
+  outputCanvas.width = outW;
+  outputCanvas.height = outH;
+  const ctx = outputCanvas.getContext('2d');
+  ctx.clearRect(0, 0, outW, outH);
+  ctx.drawImage(sourceCanvas, minX, minY, boxW, boxH, 0, 0, outW, outH);
+  return true;
+}
+  
+  
 // 検出用の一時Canvas（処理負荷を抑えるため幅480pxに縮小）
 function buildDetectionCanvas() {
   if (!video || !video.videoWidth || !video.videoHeight) return null;
@@ -1967,14 +2052,17 @@ captureBtn?.addEventListener('click', () => {
 
   let success = false;
   if (isDetected && lastDetectedCorners) {
-    success = extractCardWithJscanify(tempCanvas, lastDetectedCorners, currentCardMode);
+  const distortion = calcCornerDistortion(lastDetectedCorners);
+  if (distortion <= 0.18) {
+    // 歪みが小さいときは少し余白を足した4隅で台形補正切り抜き
+    const paddedCorners = expandCorners(lastDetectedCorners, 0.03, tempCanvas.width, tempCanvas.height);
+    success = extractCardWithJscanify(tempCanvas, paddedCorners, currentCardMode);
   }
+  // 歪みが大きい（小さく捉えて4隅がブレている）ときは自然な矩形切り抜きへ
   if (!success) {
-    success = extractCardWithJscanify(tempCanvas, null, currentCardMode);
+    success = cropCleanRectFromCorners(tempCanvas, lastDetectedCorners, currentCardMode, 0.05);
   }
-  if (!success) {
-    cropFallbackROI(tempCanvas, currentCardMode);
-  }
+}
 
   const outputCanvas = document.getElementById('outputCanvas');
   const dataUrl = outputCanvas.toDataURL('image/jpeg', 0.9);
