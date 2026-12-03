@@ -2025,6 +2025,7 @@ function generateShortCardId() {
   
 // 1. シャッターボタン（表面・裏面の撮影完了処理）
 
+// 1. シャッターボタン（表面・裏面の撮影完了処理）
 captureBtn?.addEventListener('click', () => {
   const tempCanvas = captureVideoToTempCanvas();
   if (!tempCanvas) return;
@@ -2032,6 +2033,7 @@ captureBtn?.addEventListener('click', () => {
   if (!globalCardId) globalCardId = generateShortCardId();
   isDetecting = false;
 
+  let success = false;
   if (isDetected && lastDetectedCorners) {
     const distortion = calcCornerDistortion(lastDetectedCorners);
     if (distortion <= 0.18) {
@@ -2045,7 +2047,6 @@ captureBtn?.addEventListener('click', () => {
   if (!success) {
     cropFallbackROI(tempCanvas, currentCardMode);
   }
-}
 
   const outputCanvas = document.getElementById('outputCanvas');
   const dataUrl = outputCanvas.toDataURL('image/jpeg', 0.9);
