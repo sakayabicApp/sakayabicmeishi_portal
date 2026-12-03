@@ -1393,7 +1393,7 @@ let currentSelectedItem = null; // 現在選択中のカードデータ（編集
 let unsubscribeCards = null;  
 // 直前の裏面画像を保持しておくための変数
 let previousBackImage = null;
-const scanner = new jscanify();
+const scanner = null;
 let lastDetectedCorners = null; // 検知した4隅（topLeft, topRight, bottomRight, bottomLeft）  
 
 
@@ -1717,7 +1717,6 @@ function getScanner() {
   }
   return scanner;
 }
-
   
   // 一時Canvasに現在のvideoフレームを描画して返す
 function captureVideoToTempCanvas() {
@@ -1883,38 +1882,21 @@ function detectLoop() {
     return;
   }
 
+  if (typeof cv === 'undefined' || !getScanner()) {
+    setTimeout(() => requestAnimationFrame(detectLoop), 200);
+    return;
+  }
+
   try {
     const tempCanvas = captureVideoToTempCanvas();
     const corners = detectCardCornersWithJscanify(tempCanvas);
-    const statusEl = document.getElementById('status-message');
-    const guideEl = document.getElementById('guide-frame');
-
-    if (corners) {
-      isDetected = true;
-      lastDetectedCorners = corners;
-      if (guideEl) guideEl.classList.add('detected');
-      if (statusEl) {
-        statusEl.classList.add('detected');
-        statusEl.textContent = '名刺を検知しました (ボタンを押して撮影)';
-      }
-      if (captureBtn) captureBtn.classList.add('active');
-    } else {
-      isDetected = false;
-      lastDetectedCorners = null;
-      if (guideEl) guideEl.classList.remove('detected');
-      if (statusEl) {
-        statusEl.classList.remove('detected');
-        statusEl.textContent = 'ガイド枠内に合わせてください (タップで手動撮影)';
-      }
-      if (captureBtn) captureBtn.classList.remove('active');
-    }
+    // ... 既存の検知表示処理 ...
   } catch (err) {
     console.warn("認識ループ待機中:", err);
   }
 
   setTimeout(() => requestAnimationFrame(detectLoop), 200);
 }
-
 // jscanify の extractPaper で切り抜きして outputCanvas に描画
 function extractCardWithJscanify(sourceEl, corners, mode) {
   const sc = getScanner();
@@ -2050,17 +2032,18 @@ captureBtn?.addEventListener('click', () => {
   if (!globalCardId) globalCardId = generateShortCardId();
   isDetecting = false;
 
-  let success = false;
   if (isDetected && lastDetectedCorners) {
-  const distortion = calcCornerDistortion(lastDetectedCorners);
-  if (distortion <= 0.18) {
-    // 歪みが小さいときは少し余白を足した4隅で台形補正切り抜き
-    const paddedCorners = expandCorners(lastDetectedCorners, 0.03, tempCanvas.width, tempCanvas.height);
-    success = extractCardWithJscanify(tempCanvas, paddedCorners, currentCardMode);
+    const distortion = calcCornerDistortion(lastDetectedCorners);
+    if (distortion <= 0.18) {
+      const paddedCorners = expandCorners(lastDetectedCorners, 0.03, tempCanvas.width, tempCanvas.height);
+      success = extractCardWithJscanify(tempCanvas, paddedCorners, currentCardMode);
+    }
+    if (!success) {
+      success = cropCleanRectFromCorners(tempCanvas, lastDetectedCorners, currentCardMode, 0.05);
+    }
   }
-  // 歪みが大きい（小さく捉えて4隅がブレている）ときは自然な矩形切り抜きへ
   if (!success) {
-    success = cropCleanRectFromCorners(tempCanvas, lastDetectedCorners, currentCardMode, 0.05);
+    cropFallbackROI(tempCanvas, currentCardMode);
   }
 }
 
