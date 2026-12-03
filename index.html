@@ -1718,6 +1718,7 @@ function getScanner() {
   return scanner;
 }
 
+  
   // 一時Canvasに現在のvideoフレームを描画して返す
 function captureVideoToTempCanvas() {
   if (!video || !video.videoWidth || !video.videoHeight) return null;
@@ -1728,8 +1729,33 @@ function captureVideoToTempCanvas() {
   ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
   return tempCanvas;
 }
+// 検出用の一時Canvas（処理負荷を抑えるため幅480pxに縮小）
+function buildDetectionCanvas() {
+  if (!video || !video.videoWidth || !video.videoHeight) return null;
+  const targetW = 480;
+  const scale = targetW / video.videoWidth;
+  const targetH = Math.round(video.videoHeight * scale);
+
+  const detCanvas = document.createElement('canvas');
+  detCanvas.width = targetW;
+  detCanvas.height = targetH;
+  const ctx = detCanvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, targetW, targetH);
+  return { canvas: detCanvas, invScale: 1 / scale };
+}
+
+// 縮小座標の4隅を元映像（video）座標に変換
+function scaleCornersToFullRes(corners, invScale) {
+  if (!corners) return null;
+  const mapPt = (pt) => ({ x: pt.x * invScale, y: pt.y * invScale });
+  return {
+    topLeft: mapPt(corners.topLeft),
+    topRight: mapPt(corners.topRight),
+    bottomRight: mapPt(corners.bottomRight),
+    bottomLeft: mapPt(corners.bottomLeft)
+  };
+}  
   
-// jscanify で名刺の輪郭と4隅を取得（横長・縦長モードの比率チェック付き）
 // jscanify で名刺の4隅を取得（Canvas / Image 要素を渡す）
 function detectCardCornersWithJscanify(sourceEl) {
   const sc = getScanner();
