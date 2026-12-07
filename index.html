@@ -2028,6 +2028,46 @@ function cropFallbackROI(srcMat, mode = currentCardMode) {
   roi.delete();
 }
 
+let viewingSide = 'front'; // 'front' または 'back'（プレビュー表示中の面）
+
+// プレビュー表示中の面（表面/裏面）と上部案内を更新
+function renderSinglePreview(side = viewingSide) {
+  const guidePreview = document.getElementById('guidePreview');
+  const previewContainer = document.getElementById('previewContainer');
+  const statusEl = document.getElementById('status-message');
+
+  if (previewContainer) previewContainer.style.display = 'none';
+  if (!guidePreview) return;
+
+  const hasBack = Boolean(capturedImages.back);
+  const targetSide = (side === 'back' && hasBack) ? 'back' : 'front';
+  viewingSide = targetSide;
+
+  const targetSrc = targetSide === 'back' ? capturedImages.back : capturedImages.front;
+  if (!targetSrc) return;
+
+  guidePreview.src = targetSrc;
+  guidePreview.style.display = 'block';
+
+  if (statusEl) {
+    statusEl.classList.remove('detected');
+    if (hasBack) {
+      statusEl.textContent = targetSide === 'back'
+        ? '裏面を表示中（タップすると表面に変更）'
+        : '表面を表示中（タップで裏面に変更）';
+    } else {
+      statusEl.textContent = '表面プレビュー（裏面を撮影するか送信してください）';
+    }
+  }
+}
+
+// プレビュー画像タップで表裏を切り替え（両面撮影済みの場合のみ）
+document.getElementById('guidePreview')?.addEventListener('click', () => {
+  if (!capturedImages.front || !capturedImages.back) return;
+  const nextSide = viewingSide === 'back' ? 'front' : 'back';
+  renderSinglePreview(nextSide);
+});
+  
 function generateShortCardId() {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
@@ -2037,13 +2077,14 @@ function generateShortCardId() {
   return `${yy}${mm}${dd}-${rand}`;
 }
   
+
 // 1. シャッターボタン（表面・裏面の撮影完了処理）
 captureBtn?.addEventListener('click', async () => {
   if (!globalCardId) globalCardId = generateShortCardId();
   isDetecting = false;
 
   const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = video.videoWidth; 
+  tempCanvas.width = video.videoWidth;
   tempCanvas.height = video.videoHeight;
   tempCanvas.getContext('2d').drawImage(video, 0, 0);
 
@@ -2067,65 +2108,43 @@ captureBtn?.addEventListener('click', async () => {
 
   const outputCanvas = document.getElementById('outputCanvas');
   const dataUrl = outputCanvas.toDataURL('image/jpeg', 0.9);
-  
-  const guidePreview = document.getElementById('guidePreview');
-  const previewContainer = document.getElementById('previewContainer');
-  const previewFront = document.getElementById('previewFront');
-  const previewBack = document.getElementById('previewBack');
 
   if (isFrontSide) {
     // --- 表面の撮影完了 ---
     capturedImages.front = dataUrl;
-    
-    if (guidePreview) {
-      guidePreview.src = dataUrl;
-      guidePreview.style.display = 'block';
-    }
-    if (previewFront) {
-      previewFront.src = dataUrl;
-    }
+    viewingSide = 'front';
+    renderSinglePreview('front');
   } else {
     // --- 裏面の撮影完了 ---
     capturedImages.back = dataUrl;
     isFrontSide = true; // 状態を表面（デフォルト）に戻す
-    
-    if (guidePreview) guidePreview.style.display = 'none';
-    
-    if (previewFront && capturedImages.front) {
-      previewFront.src = capturedImages.front;
-      previewFront.style.display = 'block';
-    }
-    if (previewBack && capturedImages.back) {
-      previewBack.src = capturedImages.back;
-      previewBack.style.display = 'block'; // 裏面プレビューを確実に表示
-    }
-    if (previewContainer) {
-      previewContainer.style.display = 'flex';
-    }
+    viewingSide = 'back';
+    renderSinglePreview('back');
   }
-  
+
   if (video) video.style.display = 'none';
   if (outputCanvas) outputCanvas.style.display = 'none';
-  
+
   const guideFrame = document.getElementById('guide-frame');
   if (guideFrame) guideFrame.style.display = 'none';
-  
+
   showActionUI();
   src.delete();
 });
 
 // 2. 「裏面を撮影」ボタンを押したとき
 backCaptureBtn?.addEventListener('click', () => {
-  isFrontSide = false; 
-  previousBackImage = null; 
-  
-  // プレビューを隠してカメラ画面を表示
-  const guidePreview = document.getElementById('guidePreview');
-  if (guidePreview) guidePreview.style.display = 'none';
-  const previewContainer = document.getElementById('previewContainer');
-  if (previewContainer) previewContainer.style.display = 'none';
-  
-  showBackCaptureUI(); 
+  isFrontSide = false;
+  previousBackImage = null;
+  resetPreview();
+
+  const statusEl = document.getElementById('status-message');
+  if (statusEl) {
+    statusEl.classList.remove('detected');
+    statusEl.textContent = '裏面をガイド枠内に合わせてください';
+  }
+
+  showBackCaptureUI();
   isDetecting = true;
   detectLoop();
 });
@@ -2133,16 +2152,17 @@ backCaptureBtn?.addEventListener('click', () => {
 // 3. 「裏面撮り直し」ボタンを押したとき
 retryBackBtn?.addEventListener('click', () => {
   isFrontSide = false;
-  previousBackImage = capturedImages.back; 
-  capturedImages.back = null;             
-  
-  // プレビューを隠してカメラ画面を表示
-  const guidePreview = document.getElementById('guidePreview');
-  if (guidePreview) guidePreview.style.display = 'none';
-  const previewContainer = document.getElementById('previewContainer');
-  if (previewContainer) previewContainer.style.display = 'none';
-  
-  showBackCaptureUI(); 
+  previousBackImage = capturedImages.back;
+  capturedImages.back = null;
+  resetPreview();
+
+  const statusEl = document.getElementById('status-message');
+  if (statusEl) {
+    statusEl.classList.remove('detected');
+    statusEl.textContent = '裏面をガイド枠内に合わせてください';
+  }
+
+  showBackCaptureUI();
   isDetecting = true;
   detectLoop();
 });
@@ -2151,9 +2171,17 @@ retryBackBtn?.addEventListener('click', () => {
 retryAllBtn?.addEventListener('click', () => {
   globalCardId = null;
   isFrontSide = true;
+  viewingSide = 'front';
   previousBackImage = null;
   capturedImages = { front: null, back: null };
   resetPreview();
+
+  const statusEl = document.getElementById('status-message');
+  if (statusEl) {
+    statusEl.classList.remove('detected');
+    statusEl.textContent = '名刺をガイド枠内に合わせてください';
+  }
+
   showCaptureUI();
   isDetecting = true;
   detectLoop();
@@ -2172,50 +2200,26 @@ cancelBackBtn?.addEventListener('click', () => {
   if (previousBackImage) {
     capturedImages.back = previousBackImage;
     previousBackImage = null;
+    viewingSide = 'back';
   } else {
     // 初めての「裏面を撮影」からのキャンセルなら裏面はなし
     capturedImages.back = null;
+    viewingSide = 'front';
   }
 
-  isFrontSide = true; 
-
-  // ★ 表面撮影直後の単体プレビュー（guidePreview）は非表示にする
-  const guidePreview = document.getElementById('guidePreview');
-  if (guidePreview) guidePreview.style.display = 'none';
-
-  // ★ 表裏のプレビューコンテナを表示する
-  const previewContainer = document.getElementById('previewContainer');
-  if (previewContainer) previewContainer.style.display = 'flex';
-  
-  const previewFront = document.getElementById('previewFront');
-  if (previewFront && capturedImages.front) {
-    previewFront.style.display = 'block';
-    previewFront.src = capturedImages.front;
-  }
-  
-  const previewBack = document.getElementById('previewBack');
-  if (previewBack) {
-    if (capturedImages.back) {
-      previewBack.style.display = 'block';
-      previewBack.src = capturedImages.back;
-    } else {
-      previewBack.style.display = 'none';
-      previewBack.src = "";
-    }
-  }
-
-  // ★ プレビュー用のボタン表示に切り替える（両面揃っていれば送信・撮り直し、片面なら送信・裏面撮影）
+  isFrontSide = true;
+  renderSinglePreview(viewingSide);
   showActionUI();
 });
 
+
 // 6. アクションボタン群の表示制御（プレビュー画面用）
 function showActionUI() {
-  if (captureBtn) captureBtn.style.display = 'none'; 
+  if (captureBtn) captureBtn.style.display = 'none';
   if (actionBtns) actionBtns.style.display = 'flex';
-  
+
   const cancelBackBtn = document.getElementById('cancelBackBtn');
 
-  // デバッグ用（F12のコンソールで中身がどうなっているか確認できます）
   console.log("現在の画像データ:", capturedImages);
 
   if (capturedImages.front && capturedImages.back) {
@@ -2228,8 +2232,7 @@ function showActionUI() {
   } else {
     // --- 表面だけ撮影した初期状態（またはやり直し後） ---
     if (sendBtn) sendBtn.style.display = 'flex';
-    
-    // ▼ ここで「裏面を撮影」ボタンを確実に強制表示させる
+
     const btnBack = document.getElementById('backCaptureBtn');
     if (btnBack) {
       btnBack.style.display = 'flex';
