@@ -1887,19 +1887,17 @@ function sortPoints(pts) {
   return [topPts[0], topPts[1], bottomPts[1], bottomPts[0]];
 }
 
-// ★ モード（横長・縦長）に応じたパース補正サイズ調整
-// モード（横長・縦長）に応じたパース補正＋歪み過大時の安全矩形クロップ
 function warpPerspective(srcMat, quadPoints, mode) {
   try {
     let sorted = sortPoints([...quadPoints]);
     const distortion = calcCornerDistortion(sorted);
 
-    // 歪みが強すぎる（斜めすぎ・角ズレ）場合は無理に台形補正せず、外接枠から比率切り抜き
     if (distortion > 0.22) {
       return cropRectAroundQuad(srcMat, sorted, mode);
     }
 
-    const padded = expandQuadPoints(sorted, 0.025, srcMat.cols, srcMat.rows);
+    // ★ 余白を 0.025 → 0.008（0.8%）程度に抑えて、背景の入り込みを減らす
+    const padded = expandQuadPoints(sorted, 0.008, srcMat.cols, srcMat.rows);
     let srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
       padded[0].x, padded[0].y,
       padded[1].x, padded[1].y,
@@ -1935,7 +1933,6 @@ function warpPerspective(srcMat, quadPoints, mode) {
     return false;
   }
 }
-
 // 4点の外接矩形から名刺比率で切り抜く安全パス
 function cropRectAroundQuad(srcMat, sortedPts, mode) {
   try {
