@@ -247,6 +247,16 @@
     box-shadow: 0 0 20px rgba(16, 185, 129, 0.8) !important;
   }
 
+  #guide-frame.warning {
+    border: 4px solid #f59e0b !important;
+    box-shadow: 0 0 20px rgba(245, 158, 11, 0.8) !important;
+  }
+
+  #status-message.warning {
+    background: rgba(245, 158, 11, 0.95);
+    color: #ffffff;
+  }
+
   #guidePreview {
     position: absolute;
     top: 50%;
@@ -1368,6 +1378,7 @@ const video = document.getElementById('video');
 const captureBtn = document.getElementById('capture-btn');
 const canvas = document.getElementById('outputCanvas');
 const guideFrame = document.getElementById('guide-frame');
+const cameraContainer = document.getElementById('camera-container');
 const actionBtns = document.getElementById('actionBtns');
 const sendBtn = document.getElementById('sendBtn');
 const backCaptureBtn = document.getElementById('backCaptureBtn');
@@ -1383,6 +1394,8 @@ let capturedImages = { front: null, back: null }; // ⭕️ capturedImages に�
 
 let isDetected = false;
 let lastDetectedQuad = null;
+let goodQuadFrames = 0;
+let offscreenQuadFrames = 0;
 let allCardsData = []; // スプレッドシートから取得した名刺データ全件
 let currentSelectedItem = null; // 現在選択中のカードデータ（編集キャンセル時用）
 let unsubscribeCards = null;  
@@ -1704,6 +1717,67 @@ function findCardQuad(srcMat) {
   return bestQuad;
 }
 
+// OpenCV元画像座標を画面座標へ変換し、カード四隅が画面内か判定する。
+// videoは object-fit: cover / object-position: center で表示される前提。
+function isQuadOnCameraScreen(quad) {
+  if (!quad || !video.videoWidth || !video.videoHeight || !cameraContainer) return false;
+  const videoRect = video.getBoundingClientRect();
+  const containerRect = cameraContainer.getBoundingClientRect();
+  const visible = {
+    left: Math.max(videoRect.left, containerRect.left),
+    top: Math.max(videoRect.top, containerRect.top),
+    right: Math.min(videoRect.right, containerRect.right),
+    bottom: Math.min(videoRect.bottom, containerRect.bottom)
+  };
+  const scale = Math.max(videoRect.width / video.videoWidth, videoRect.height / video.videoHeight);
+  const cropOffsetX = (video.videoWidth * scale - videoRect.width) / 2;
+  const cropOffsetY = (video.videoHeight * scale - videoRect.height) / 2;
+  const screenEdgeMargin = 2;
+
+  // 元画像端に接する角は、撮像範囲でカードが欠けている可能性がある。
+  const sourceEdgeX = Math.max(2, video.videoWidth * 0.002);
+  const sourceEdgeY = Math.max(2, video.videoHeight * 0.002);
+  if (quad.some(p => p.x <= sourceEdgeX || p.x >= video.videoWidth - sourceEdgeX ||
+                     p.y <= sourceEdgeY || p.y >= video.videoHeight - sourceEdgeY)) return false;
+
+  return quad.every(({x, y}) => {
+    const sx = videoRect.left + x * scale - cropOffsetX;
+    const sy = videoRect.top + y * scale - cropOffsetY;
+    return sx >= visible.left + screenEdgeMargin && sx <= visible.right - screenEdgeMargin &&
+           sy >= visible.top + screenEdgeMargin && sy <= visible.bottom - screenEdgeMargin;
+  });
+}
+
+function setCameraState(state) {
+  const statusEl = document.getElementById('status-message');
+  guideFrame?.classList.remove('detected', 'warning');
+  statusEl?.classList.remove('detected', 'warning');
+
+  if (state === 'ready') {
+    guideFrame?.classList.add('detected');
+    statusEl?.classList.add('detected');
+    if (statusEl) statusEl.textContent = '名刺を検知しました（撮影できます）';
+    captureBtn?.classList.add('active');
+    if (captureBtn) captureBtn.disabled = false;
+    return;
+  }
+  if (state === 'offscreen') {
+    guideFrame?.classList.add('warning');
+    statusEl?.classList.add('warning');
+    if (statusEl) statusEl.textContent = '名刺の一部が画面端にあります。全体が映る位置に戻してください';
+    captureBtn?.classList.remove('active');
+    if (captureBtn) captureBtn.disabled = true;
+    return;
+  }
+  if (state === 'checking') {
+    if (statusEl) statusEl.textContent = '名刺を確認しています…';
+  } else if (statusEl) {
+    statusEl.textContent = '名刺をカメラ画面内に合わせてください';
+  }
+  captureBtn?.classList.remove('active');
+  if (captureBtn) captureBtn.disabled = false;
+}
+
 // リアルタイム認識ループ
 function detectLoop() {
   if (!isDetecting) return;
@@ -1717,27 +1791,30 @@ function detectLoop() {
   try {
     let quad = findCardQuad(fullMat);
 
-    const statusEl = document.getElementById('status-message');
-    const guideEl = document.getElementById('guide-frame');
-
-    if (quad) {
-      isDetected = true;
-      lastDetectedQuad = quad;
-      if (guideEl) guideEl.classList.add('detected');
-      if (statusEl) {
-        statusEl.classList.add('detected');
-        statusEl.textContent = '名刺を検知しました (ボタンを押して撮影)';
-      }
-      if (captureBtn) captureBtn.classList.add('active');
-    } else {
+    if (quad && !isQuadOnCameraScreen(quad)) {
+      goodQuadFrames = 0;
+      offscreenQuadFrames++;
       isDetected = false;
       lastDetectedQuad = null;
-      if (guideEl) guideEl.classList.remove('detected');
-      if (statusEl) {
-        statusEl.classList.remove('detected');
-        statusEl.textContent = 'ガイド枠内に合わせてください (タップで手動撮影)';
+      setCameraState(offscreenQuadFrames >= 2 ? 'offscreen' : 'checking');
+    } else if (quad) {
+      // ガイド枠内かどうかは検出条件にしない。
+      offscreenQuadFrames = 0;
+      goodQuadFrames++;
+      lastDetectedQuad = quad;
+      if (goodQuadFrames >= 3) {
+        isDetected = true;
+        setCameraState('ready');
+      } else {
+        isDetected = false;
+        setCameraState('checking');
       }
-      if (captureBtn) captureBtn.classList.remove('active');
+    } else {
+      goodQuadFrames = 0;
+      offscreenQuadFrames = 0;
+      isDetected = false;
+      lastDetectedQuad = null;
+      setCameraState('none');
     }
   } catch (err) {
     // 万が一 OpenCV 側で読み込みエラーが出てもループを止めないための安全策
@@ -1802,26 +1879,32 @@ function warpPerspective(srcMat, quadPoints, mode) {
   }
 }
 
-function cropFallbackROI(srcMat) {
-  let w = srcMat.cols;
-  let h = srcMat.rows;
+function cropFallbackROI(srcMat, mode = 'horizontal') {
+  const w = srcMat.cols;
+  const h = srcMat.rows;
+  const targetRatio = mode === 'vertical' ? (55 / 91) : (91 / 55);
+  let cropW = w;
+  let cropH = h;
 
-  let cropW = Math.floor(w * 0.82);
-  let cropH = Math.floor(cropW * 55 / 91);
-  let startX = Math.floor((w - cropW) / 2);
-  let startY = Math.floor((h - cropH) / 2);
+  if (w / h > targetRatio) cropW = Math.floor(h * targetRatio);
+  else cropH = Math.floor(w / targetRatio);
 
-  let rect = new cv.Rect(startX, startY, cropW, cropH);
-  let roi = srcMat.roi(rect);
+  cropW = Math.max(1, Math.min(cropW, w));
+  cropH = Math.max(1, Math.min(cropH, h));
+  const startX = Math.floor((w - cropW) / 2);
+  const startY = Math.floor((h - cropH) / 2);
+  const roi = srcMat.roi(new cv.Rect(startX, startY, cropW, cropH));
 
-  let outputCanvas = document.getElementById('outputCanvas');
-  if (outputCanvas) {
-    outputCanvas.width = cropW;
-    outputCanvas.height = cropH;
-    cv.imshow('outputCanvas', roi);
+  try {
+    const outputCanvas = document.getElementById('outputCanvas');
+    if (outputCanvas) {
+      outputCanvas.width = cropW;
+      outputCanvas.height = cropH;
+      cv.imshow('outputCanvas', roi);
+    }
+  } finally {
+    roi.delete();
   }
-
-  roi.delete();
 }
 
 function generateShortCardId() {
@@ -1835,28 +1918,31 @@ function generateShortCardId() {
   
 // 1. シャッターボタン（表面・裏面の撮影完了処理）
 captureBtn?.addEventListener('click', async () => {
+  if (captureBtn?.disabled) return;
   if (!globalCardId) globalCardId = generateShortCardId();
   isDetecting = false;
 
   const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = video.videoWidth; 
+  tempCanvas.width = video.videoWidth;
   tempCanvas.height = video.videoHeight;
   tempCanvas.getContext('2d').drawImage(video, 0, 0);
 
   let src = cv.imread(tempCanvas);
   let success = false;
+  // 古いフレームの四隅を使わず、シャッター画像から再検出する。
+  const captureQuad = findCardQuad(src);
 
-  if (isDetected && lastDetectedQuad) {
-    success = warpPerspective(src, lastDetectedQuad, currentCardMode);
+  if (captureQuad && !isQuadOnCameraScreen(captureQuad)) {
+    src.delete();
+    isDetecting = true;
+    setCameraState('offscreen');
+    detectLoop();
+    return;
   }
 
-  if (!success) {
-    let fallbackQuad = findCardQuad(src);
-    if (fallbackQuad) {
-      success = warpPerspective(src, fallbackQuad, currentCardMode);
-    }
+  if (captureQuad) {
+    success = warpPerspective(src, captureQuad, currentCardMode);
   }
-
   if (!success) {
     cropFallbackROI(src, currentCardMode);
   }
@@ -2040,7 +2126,12 @@ function showActionUI() {
 
 // 7. 表面撮影中のカメラUI
 function showCaptureUI() {
-  if (captureBtn) captureBtn.style.display = 'flex'; 
+  if (captureBtn) captureBtn.style.display = 'flex';
+  if (captureBtn) {
+    captureBtn.disabled = false;
+    captureBtn.classList.remove('active');
+  }
+  document.getElementById('status-message')?.classList.remove('detected', 'warning');
   if (actionBtns) actionBtns.style.display = 'none'; // ★ 撮影中はアクション群を非表示
   
   if (sendBtn) sendBtn.style.display = 'none';
@@ -2056,13 +2147,18 @@ function showCaptureUI() {
   
   if (guideFrame) {
     guideFrame.style.display = 'block';
-    guideFrame.classList.remove('detected');
+    guideFrame.classList.remove('detected', 'warning');
   }
 }
 
 // 8. 裏面撮影中（または撮り直し中）専用のカメラUI
 function showBackCaptureUI() {
   if (captureBtn) captureBtn.style.display = 'flex'; // ★ シャッターボタンを表示
+  if (captureBtn) {
+    captureBtn.disabled = false;
+    captureBtn.classList.remove('active');
+  }
+  document.getElementById('status-message')?.classList.remove('detected', 'warning');
   if (actionBtns) actionBtns.style.display = 'flex'; 
   
   if (sendBtn) sendBtn.style.display = 'none';
@@ -2078,7 +2174,7 @@ function showBackCaptureUI() {
   
   if (guideFrame) {
     guideFrame.style.display = 'block';
-    guideFrame.classList.remove('detected');
+    guideFrame.classList.remove('detected', 'warning');
   }
 }
   
