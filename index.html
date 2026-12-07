@@ -1063,6 +1063,15 @@
     height: 60vh;
     max-height: 400px;
   }  
+  /* 調整モード中はステータス直下の「調整」ボタンを隠す */
+body.adjust-mode #adjustBtn {
+  display: none !important;
+}
+#guidePreview.adjust-target {
+  touch-action: none;
+  user-select: none;
+  z-index: 25;
+}  
 
   
 </style>
@@ -1098,6 +1107,9 @@
     <!-- ★ ステータスメッセージとモード切替ボタンを上部にまとめて配置 -->
     <div style="display: flex; flex-direction: column; align-items: center; width: 100%; z-index: 12; position: absolute; top: 15px;">
       <div id="status-message" style="position: relative; margin-top: 0;">名刺をガイド枠内に合わせてください</div>
+      <button id="adjustBtn" type="button" style="display: none; padding: 6px 14px; font-size: 13px; border-radius: 999px;">
+    調整
+  </button>
     </div>
     <video id="video" playsinline autoplay></video>
     <div id="guide-frame"></div>
@@ -2102,6 +2114,7 @@ function flipPreviewSide(nextSide) {
 
 // プレビュー画像タップで表裏を切り替え（両面撮影済みの場合のみ）
 document.getElementById('guidePreview')?.addEventListener('click', () => {
+  if (isAdjusting) return;
   if (!capturedImages.front || !capturedImages.back) return;
   const nextSide = viewingSide === 'back' ? 'front' : 'back';
   flipPreviewSide(nextSide);
@@ -2252,6 +2265,8 @@ cancelBackBtn?.addEventListener('click', () => {
 });
 
 
+
+
 // 6. アクションボタン群の表示制御（プレビュー画面用）
 function showActionUI() {
   if (captureBtn) captureBtn.style.display = 'none';
@@ -2343,6 +2358,244 @@ function resetPreview() {
   if (pFront) pFront.src = "";
   if (pBack) pBack.src = "";
 }
+
+let isAdjusting = false;
+let adjustTargetSide = 'front'; // 'front' または 'back'
+
+// 拡大縮小・移動の状態（scaleは1.0〜4.0程度、tx/tyはpx移動量）
+let adjustState = {
+  scale: 1,
+  tx: 0,
+  ty: 0
+};
+
+// タッチ操作用の一時状態
+let touchGesture = {
+  mode: null, // 'drag' または 'pinch'
+  startX: 0,
+  startY: 0,
+  startTx: 0,
+  startTy: 0,
+  startDist: 0,
+  startScale: 1
+};
+
+const adjustBtn = document.getElementById('adjustBtn');
+const adjustControls = document.getElementById('adjustControls');
+const saveAdjustBtn = document.getElementById('saveAdjustBtn');
+const cancelAdjustBtn = document.getElementById('cancelAdjustBtn');
+
+// 調整中の見た目を #guidePreview に反映
+function applyAdjustTransform() {
+  const guidePreview = document.getElementById('guidePreview');
+  if (!guidePreview) return;
+  guidePreview.style.transition = 'none';
+  guidePreview.style.transform =
+    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) scale(${adjustState.scale})`;
+}
+
+// 調整モード開始
+function enterAdjustMode() {
+  const guidePreview = document.getElementById('guidePreview');
+  const statusEl = document.getElementById('status-message');
+  const targetSide = (viewingSide === 'back' && capturedImages.back) ? 'back' : 'front';
+  const targetSrc = targetSide === 'back' ? capturedImages.back : capturedImages.front;
+
+  if (!guidePreview || !targetSrc || isAdjusting || isFlipping) return;
+
+  isAdjusting = true;
+  adjustTargetSide = targetSide;
+  adjustState = { scale: 1, tx: 0, ty: 0 };
+
+  document.body.classList.add('adjust-mode');
+  guidePreview.classList.add('adjust-target');
+  guidePreview.src = targetSrc;
+  guidePreview.style.display = 'block';
+  applyAdjustTransform();
+
+  if (adjustControls) adjustControls.style.display = 'flex';
+  if (statusEl) {
+    statusEl.classList.remove('detected');
+    const sideLabel = targetSide === 'back' ? '裏面' : '表面';
+    statusEl.textContent = `${sideLabel}を調整中（ピンチで拡大縮小・ドラッグで移動）`;
+  }
+}
+
+// 調整モード終了（通常プレビューへ復帰）
+function exitAdjustMode(sideToShow = viewingSide) {
+  const guidePreview = document.getElementById('guidePreview');
+
+  isAdjusting = false;
+  touchGesture.mode = null;
+  adjustState = { scale: 1, tx: 0, ty: 0 };
+
+  document.body.classList.remove('adjust-mode');
+  if (adjustControls) adjustControls.style.display = 'none';
+
+  if (guidePreview) {
+    guidePreview.classList.remove('adjust-target');
+  }
+
+  renderSinglePreview(sideToShow);
+  showActionUI();
+}
+
+// 調整内容を画像（DataURL）へ焼き込み
+function commitAdjustedImage() {
+  return new Promise((resolve) => {
+    const guidePreview = document.getElementById('guidePreview');
+    const targetSrc = adjustTargetSide === 'back' ? capturedImages.back : capturedImages.front;
+    if (!guidePreview || !targetSrc) {
+      resolve(null);
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      const outW = img.naturalWidth || 800;
+      const outH = img.naturalHeight || 484;
+
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = outW;
+      exportCanvas.height = outH;
+      const ctx = exportCanvas.getContext('2d');
+
+      // 現在のscale影響を受けにくい表示枠サイズを基準にする
+      const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW;
+      const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH;
+      const ratioX = outW / dispW;
+      const ratioY = outH / dispH;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, outW, outH);
+
+      ctx.save();
+      ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
+      ctx.scale(adjustState.scale, adjustState.scale);
+      ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
+      ctx.restore();
+
+      resolve(exportCanvas.toDataURL('image/jpeg', 0.92));
+    };
+    img.src = targetSrc;
+  });
+}
+// 「調整」ボタン押下
+adjustBtn?.addEventListener('click', () => {
+  enterAdjustMode();
+});
+
+// 「保存」ボタン押下
+saveAdjustBtn?.addEventListener('click', async () => {
+  if (!isAdjusting) return;
+  const newDataUrl = await commitAdjustedImage();
+  if (newDataUrl) {
+    capturedImages[adjustTargetSide] = newDataUrl;
+  }
+  exitAdjustMode(adjustTargetSide);
+});
+
+// 「キャンセル」ボタン押下
+cancelAdjustBtn?.addEventListener('click', () => {
+  if (!isAdjusting) return;
+  exitAdjustMode(adjustTargetSide);
+});
+
+// 2点間距離の計算
+function getTouchDistance(t1, t2) {
+  const dx = t1.clientX - t2.clientX;
+  const dy = t1.clientY - t2.clientY;
+  return Math.hypot(dx, dy);
+}
+
+// タッチ操作（1本指ドラッグ / 2本指ピンチ）
+const previewElForAdjust = document.getElementById('guidePreview');
+
+previewElForAdjust?.addEventListener('touchstart', (e) => {
+  if (!isAdjusting) return;
+  e.preventDefault();
+
+  if (e.touches.length === 1) {
+    touchGesture.mode = 'drag';
+    touchGesture.startX = e.touches[0].clientX;
+    touchGesture.startY = e.touches[0].clientY;
+    touchGesture.startTx = adjustState.tx;
+    touchGesture.startTy = adjustState.ty;
+  } else if (e.touches.length >= 2) {
+    touchGesture.mode = 'pinch';
+    touchGesture.startDist = getTouchDistance(e.touches[0], e.touches[1]);
+    touchGesture.startScale = adjustState.scale;
+  }
+}, { passive: false });
+
+previewElForAdjust?.addEventListener('touchmove', (e) => {
+  if (!isAdjusting) return;
+  e.preventDefault();
+
+  if (e.touches.length >= 2) {
+    if (touchGesture.mode !== 'pinch') {
+      touchGesture.mode = 'pinch';
+      touchGesture.startDist = getTouchDistance(e.touches[0], e.touches[1]);
+      touchGesture.startScale = adjustState.scale;
+    }
+    const dist = getTouchDistance(e.touches[0], e.touches[1]);
+    if (touchGesture.startDist > 0) {
+      const nextScale = touchGesture.startScale * (dist / touchGesture.startDist);
+      adjustState.scale = Math.min(4, Math.max(0.5, nextScale));
+      applyAdjustTransform();
+    }
+  } else if (e.touches.length === 1 && touchGesture.mode === 'drag') {
+    const dx = e.touches[0].clientX - touchGesture.startX;
+    const dy = e.touches[0].clientY - touchGesture.startY;
+    adjustState.tx = touchGesture.startTx + dx;
+    adjustState.ty = touchGesture.startTy + dy;
+    applyAdjustTransform();
+  }
+}, { passive: false });
+
+previewElForAdjust?.addEventListener('touchend', (e) => {
+  if (!isAdjusting) return;
+  if (e.touches.length === 0) {
+    touchGesture.mode = null;
+  } else if (e.touches.length === 1) {
+    // 2本指から1本指に戻ったときもドラッグへ自然に移行
+    touchGesture.mode = 'drag';
+    touchGesture.startX = e.touches[0].clientX;
+    touchGesture.startY = e.touches[0].clientY;
+    touchGesture.startTx = adjustState.tx;
+    touchGesture.startTy = adjustState.ty;
+  }
+});
+
+// PCブラウザでの動作確認用（ホイール拡大縮小・ドラッグ）
+previewElForAdjust?.addEventListener('wheel', (e) => {
+  if (!isAdjusting) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  adjustState.scale = Math.min(4, Math.max(0.5, adjustState.scale * factor));
+  applyAdjustTransform();
+}, { passive: false });
+
+let isMouseDragging = false;
+previewElForAdjust?.addEventListener('mousedown', (e) => {
+  if (!isAdjusting) return;
+  isMouseDragging = true;
+  touchGesture.startX = e.clientX;
+  touchGesture.startY = e.clientY;
+  touchGesture.startTx = adjustState.tx;
+  touchGesture.startTy = adjustState.ty;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!isAdjusting || !isMouseDragging) return;
+  adjustState.tx = touchGesture.startTx + (e.clientX - touchGesture.startX);
+  adjustState.ty = touchGesture.startTy + (e.clientY - touchGesture.startY);
+  applyAdjustTransform();
+});
+
+window.addEventListener('mouseup', () => {
+  isMouseDragging = false;
+});  
 
 
 
