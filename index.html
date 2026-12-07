@@ -1106,8 +1106,8 @@ body.adjust-mode #adjustBtn {
   <div id="camera-container">
     <!-- ★ ステータスメッセージとモード切替ボタンを上部にまとめて配置 -->
     <!-- 上部：ステータス表示エリアの直下に「調整」および「保存・キャンセル」を配置 -->
-<div id="statusArea" style="position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px;">
-  <div id="status-message">名刺をガイド枠内に合わせてください</div>
+<div id="statusArea" style="display: flex; flex-direction: column; align-items: center; width: 100%; z-index: 12; position: absolute; top: 15px;">
+  <div id="status-message" style="position: relative; margin-top: 0;">名刺をガイド枠内に合わせてください</div>
 
   <!-- 通常プレビュー時：調整ボタン -->
   <button id="adjustBtn" type="button" style="display: none; padding: 6px 14px; font-size: 13px; border-radius: 999px;">
