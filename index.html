@@ -2029,12 +2029,27 @@ function cropFallbackROI(srcMat, mode = currentCardMode) {
 }
 
 let viewingSide = 'front'; // 'front' または 'back'（プレビュー表示中の面）
+let isFlipping = false;    // 裏返しアニメーション中の連打防止
+
+// 上部ステータスメッセージだけを更新するヘルパー
+function updatePreviewStatusText(side, hasBack) {
+  const statusEl = document.getElementById('status-message');
+  if (!statusEl) return;
+  statusEl.classList.remove('detected');
+
+  if (hasBack) {
+    statusEl.textContent = side === 'back'
+      ? '裏面を表示中（タップすると表面に変更）'
+      : '表面を表示中（タップで裏面に変更）';
+  } else {
+    statusEl.textContent = '表面プレビュー（裏面を撮影するか送信してください）';
+  }
+}  
 
 // プレビュー表示中の面（表面/裏面）と上部案内を更新
 function renderSinglePreview(side = viewingSide) {
   const guidePreview = document.getElementById('guidePreview');
   const previewContainer = document.getElementById('previewContainer');
-  const statusEl = document.getElementById('status-message');
 
   if (previewContainer) previewContainer.style.display = 'none';
   if (!guidePreview) return;
@@ -2046,26 +2061,50 @@ function renderSinglePreview(side = viewingSide) {
   const targetSrc = targetSide === 'back' ? capturedImages.back : capturedImages.front;
   if (!targetSrc) return;
 
+  guidePreview.style.transition = 'none';
+  guidePreview.style.transform = 'translate(-50%, -50%) scaleX(1)';
   guidePreview.src = targetSrc;
   guidePreview.style.display = 'block';
 
-  if (statusEl) {
-    statusEl.classList.remove('detected');
-    if (hasBack) {
-      statusEl.textContent = targetSide === 'back'
-        ? '裏面を表示中（タップすると表面に変更）'
-        : '表面を表示中（タップで裏面に変更）';
-    } else {
-      statusEl.textContent = '表面プレビュー（裏面を撮影するか送信してください）';
-    }
-  }
+  updatePreviewStatusText(targetSide, hasBack);
 }
+
+// くるっと裏返すアニメーション付きで表裏を切り替え
+function flipPreviewSide(nextSide) {
+  const guidePreview = document.getElementById('guidePreview');
+  const hasBack = Boolean(capturedImages.front && capturedImages.back);
+  if (!guidePreview || !hasBack || isFlipping) return;
+
+  const targetSrc = nextSide === 'back' ? capturedImages.back : capturedImages.front;
+  if (!targetSrc) return;
+
+  isFlipping = true;
+  viewingSide = nextSide;
+  updatePreviewStatusText(nextSide, true);
+
+  // 前半：横幅を縮めて裏返す直前へ
+  guidePreview.style.transition = 'transform 0.16s ease-in';
+  guidePreview.style.transform = 'translate(-50%, -50%) scaleX(0.04)';
+
+  setTimeout(() => {
+    guidePreview.src = targetSrc;
+
+    // 後半：新しい面を広げながら表示
+    guidePreview.style.transition = 'transform 0.18s ease-out';
+    guidePreview.style.transform = 'translate(-50%, -50%) scaleX(1)';
+
+    setTimeout(() => {
+      guidePreview.style.transition = '';
+      isFlipping = false;
+    }, 180);
+  }, 160);
+}  
 
 // プレビュー画像タップで表裏を切り替え（両面撮影済みの場合のみ）
 document.getElementById('guidePreview')?.addEventListener('click', () => {
   if (!capturedImages.front || !capturedImages.back) return;
   const nextSide = viewingSide === 'back' ? 'front' : 'back';
-  renderSinglePreview(nextSide);
+  flipPreviewSide(nextSide);
 });
   
 function generateShortCardId() {
@@ -2500,7 +2539,7 @@ function renderCards(dataList) {
         </div>
         <p class="card-company">${item.company || "会社名なし"}</p>
         <div class="card-dept">${[item.department, item.title].filter(Boolean).join(' / ')}</div>
-        <div class="card-date">最終更新者: ${item.updaterName || '-'}</div>
+        <div class="card-date">最終更新者: ${item.rName || '-'}</div>
         <div class="card-date">最終更新日時: ${item.updatedAt || item.createdAt || '-'}</div>
       </div>
     `;
