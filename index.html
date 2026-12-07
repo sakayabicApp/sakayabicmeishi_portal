@@ -1793,7 +1793,7 @@ function findCardQuad(srcMat) {
   cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, closeKernel);
   let bestQuad = extractBestQuadFromBinary(edges, fullW, fullH, scaleBack);
 
-  // パス2: 白机や薄い背景でCannyが弱い場合、適応二値化で再検出
+  // パス2: 白机や薄い背景でCannyが弱い場合、適応二値化で再検出白い名刺＋白い机で認識しづらい場合:adaptiveThreshold の第2引数（定数 C、現在 5）を 3 に下げると薄い境界も拾いやすくなります。
   if (!bestQuad) {
     let thresh = new cv.Mat();
     cv.adaptiveThreshold(blurred, thresh, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 21, 5);
@@ -1963,6 +1963,15 @@ function cropRectAroundQuad(srcMat, sortedPts, mode) {
       minX = Math.max(0, minX - Math.floor(diff / 2));
       boxW = Math.min(srcMat.cols - minX, needW);
     }
+
+    // 画面端をはみ出した分だけ内側へ戻す
+    if (minX < 0) minX = 0;
+    if (minY < 0) minY = 0;
+    if (minX + boxW > srcMat.cols) minX = Math.max(0, srcMat.cols - boxW);
+    if (minY + boxH > srcMat.rows) minY = Math.max(0, srcMat.rows - boxH);
+
+    boxW = Math.min(boxW, srcMat.cols - minX);
+    boxH = Math.min(boxH, srcMat.rows - minY);
 
     let roi = srcMat.roi(new cv.Rect(minX, minY, boxW, boxH));
     let resized = new cv.Mat();
