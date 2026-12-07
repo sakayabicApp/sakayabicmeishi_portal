@@ -1142,6 +1142,11 @@ body.adjust-mode #adjustBtn {
         <button id="retryBackBtn" class="action-btn">裏面撮り直し</button>
         <button id="retryAllBtn" class="action-btn">最初から直す</button>
       </div>
+  　　<!-- 調整モード中の操作ボタン群（初期は非表示） -->
+<div id="adjustControls" style="display: none; gap: 10px; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 30;">
+  <button id="saveAdjustBtn" type="button" class="action-btn">保存</button>
+  <button id="cancelAdjustBtn" type="button" class="action-btn">キャンセル</button>
+</div>
     </div>
   </div>
 
