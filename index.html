@@ -1635,94 +1635,217 @@ document.getElementById('searchInput')?.addEventListener('input', (e) => {
   renderCards(filtered);
 });
 
-// OpenCV 4頂点検知（高精度版 ＋ 縦横モード別の面積最適化）
-function findCardQuad(srcMat) {
-  let gray = new cv.Mat();
-  let equalized = new cv.Mat();
-  let edges = new cv.Mat();
+let quadHistory = []; // 直近フレームの4点履歴（ブレ防止）
+
+// 4点の中心距離とサイズ差から「同じ名刺を安定して捉えているか」を判定
+function isSameQuad(q1, q2) {
+  if (!q1 || !q2) return false;
+  const s1 = sortPoints([...q1]);
+  const s2 = sortPoints([...q2]);
+  let maxDist = 0;
+  for (let i = 0; i < 4; i++) {
+    const d = Math.hypot(s1[i].x - s2[i].x, s1[i].y - s2[i].y);
+    if (d > maxDist) maxDist = d;
+  }
+  const w = Math.hypot(s1[1].x - s1[0].x, s1[1].y - s1[0].y);
+  return maxDist < Math.max(25, w * 0.08);
+}
+
+// 4頂点の内角（度）を計算して、極端に歪んだ四角形を除外
+function hasValidCornerAngles(sortedPts) {
+  for (let i = 0; i < 4; i++) {
+    const prev = sortedPts[(i + 3) % 4];
+    const curr = sortedPts[i];
+    const next = sortedPts[(i + 1) % 4];
+
+    const v1x = prev.x - curr.x, v1y = prev.y - curr.y;
+    const v2x = next.x - curr.x, v2y = next.y - curr.y;
+    const mag1 = Math.hypot(v1x, v1y);
+    const mag2 = Math.hypot(v2x, v2y);
+    if (mag1 < 1 || mag2 < 1) return false;
+
+    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (mag1 * mag2)));
+    const angle = Math.acos(cos) * (180 / Math.PI);
+    if (angle < 60 || angle > 120) return false;
+  }
+  return true;
+}
+
+// 4隅の歪み度合い（台形・斜め歪みの強さ）を計算
+function calcCornerDistortion(sortedPts) {
+  const [tl, tr, br, bl] = sortedPts;
+  const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+  const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+
+  const wDiff = Math.abs(topW - botW) / Math.max(topW, botW, 1);
+  const hDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH, 1);
+
+  const diag1 = Math.hypot(br.x - tl.x, br.y - tl.y);
+  const diag2 = Math.hypot(bl.x - tr.x, bl.y - tr.y);
+  const diagDiff = Math.abs(diag1 - diag2) / Math.max(diag1, diag2, 1);
+
+  return Math.max(wDiff, hDiff, diagDiff);
+}
+
+// 二値化画像から最も名刺らしい4頂点をスコアリング抽出
+function extractBestQuadFromBinary(binaryMat, fullW, fullH, scaleBack) {
   let contours = new cv.MatVector();
   let hierarchy = new cv.Mat();
+  cv.findContours(binaryMat, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
-  cv.cvtColor(srcMat, gray, cv.COLOR_RGBA2GRAY);
-  cv.equalizeHist(gray, equalized);
-  
-  // 定評のある高精度な Canny 設定（70, 200）
-  cv.Canny(equalized, edges, 70, 200);
-
-  let kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-  cv.dilate(edges, edges, kernel);
-
-  cv.findContours(edges, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+  const procW = binaryMat.cols;
+  const procH = binaryMat.rows;
+  const procArea = procW * procH;
+  const minArea = currentCardMode === 'vertical' ? procArea * 0.08 : procArea * 0.12;
+  const maxArea = procArea * 0.85;
 
   let bestQuad = null;
-  let maxDetectedArea = 0;
-  let fullArea = srcMat.cols * srcMat.rows;
-  
-  // ★ 【見直しポイント】縦長モードと横長モードで面積の許容範囲を最適化
-  let minArea, maxArea;
-  if (currentCardMode === 'vertical') {
-    minArea = fullArea * 0.10; // 縦長は少し小さめに写っても検知しやすくする (10%)
-    maxArea = fullArea * 0.75;
-  } else {
-    minArea = fullArea * 0.15; // 横長は標準 (15%)
-    maxArea = fullArea * 0.80;
-  }
+  let bestScore = -1;
 
   for (let i = 0; i < contours.size(); ++i) {
     let cnt = contours.get(i);
     let area = cv.contourArea(cnt);
+    if (area < minArea || area > maxArea) continue;
 
-    if (area >= minArea && area <= maxArea && area > maxDetectedArea) {
-      let approx = new cv.Mat();
-      let perimeter = cv.arcLength(cnt, true);
-      cv.approxPolyDP(cnt, approx, 0.03 * perimeter, true);
-
-      let rect = cv.boundingRect(cnt);
-      let aspectRatio = rect.width / rect.height;
-      
-      // モードに応じた比率チェック
-      let isGoodRatio = false;
-      if (currentCardMode === 'vertical') {
-        isGoodRatio = (aspectRatio >= 0.45 && aspectRatio <= 0.85); // 縦名刺用
-      } else {
-        isGoodRatio = (aspectRatio >= 1.2 && aspectRatio <= 2.2);   // 横名刺用
-      }
-
-      if (isGoodRatio && approx.rows === 4) {
-        let quadCandidate = [];
-        for (let j = 0; j < 4; j++) {
-          quadCandidate.push({ x: approx.data32S[j * 2], y: approx.data32S[j * 2 + 1] });
-        }
-        bestQuad = quadCandidate;
-        maxDetectedArea = area;
-      }
-      approx.delete();
+    let perimeter = cv.arcLength(cnt, true);
+    let approx = new cv.Mat();
+    // 近似精度を少し段階的に試す（角丸名刺や少し欠けた輪郭対策）
+    for (const eps of [0.02, 0.03, 0.045]) {
+      cv.approxPolyDP(cnt, approx, eps * perimeter, true);
+      if (approx.rows === 4 && cv.isContourConvex(approx)) break;
     }
+
+    if (approx.rows === 4 && cv.isContourConvex(approx)) {
+      let rawPts = [];
+      for (let j = 0; j < 4; j++) {
+        rawPts.push({
+          x: approx.data32S[j * 2] * scaleBack,
+          y: approx.data32S[j * 2 + 1] * scaleBack
+        });
+      }
+      const sorted = sortPoints(rawPts);
+
+      if (hasValidCornerAngles(sorted)) {
+        const topW = Math.hypot(sorted[1].x - sorted[0].x, sorted[1].y - sorted[0].y);
+        const botW = Math.hypot(sorted[2].x - sorted[3].x, sorted[2].y - sorted[3].y);
+        const leftH = Math.hypot(sorted[3].x - sorted[0].x, sorted[3].y - sorted[0].y);
+        const rightH = Math.hypot(sorted[2].x - sorted[1].x, sorted[2].y - sorted[1].y);
+
+        const avgW = (topW + botW) / 2;
+        const avgH = (leftH + rightH) / 2;
+        const aspect = avgW / Math.max(avgH, 1);
+
+        const targetAspect = currentCardMode === 'vertical' ? (55 / 91) : (91 / 55);
+        const isGoodRatio = currentCardMode === 'vertical'
+          ? (aspect >= 0.45 && aspect <= 0.82)
+          : (aspect >= 1.25 && aspect <= 2.15);
+
+        if (isGoodRatio) {
+          // 中央寄り・理想比率寄り・歪みが少ないほど高スコア
+          const cx = (sorted[0].x + sorted[1].x + sorted[2].x + sorted[3].x) / 4;
+          const cy = (sorted[0].y + sorted[1].y + sorted[2].y + sorted[3].y) / 4;
+          const centerDist = Math.hypot(cx - fullW / 2, cy - fullH / 2) / Math.hypot(fullW, fullH);
+          const ratioDiff = Math.abs(aspect - targetAspect) / targetAspect;
+          const distortion = calcCornerDistortion(sorted);
+
+          if (centerDist < 0.25 && distortion < 0.28) {
+            const areaRatio = area / procArea;
+            const score = (areaRatio * 2.0) - (ratioDiff * 1.5) - (centerDist * 2.0) - (distortion * 1.5);
+            if (score > bestScore) {
+              bestScore = score;
+              bestQuad = sorted;
+            }
+          }
+        }
+      }
+    }
+    approx.delete();
   }
 
-  kernel.delete(); gray.delete(); equalized.delete(); edges.delete(); contours.delete(); hierarchy.delete();
+  contours.delete();
+  hierarchy.delete();
   return bestQuad;
 }
 
-// リアルタイム認識ループ
+// OpenCV 4頂点検知（縮小＋ノイズ除去＋Canny＆適応二値化の2段階）
+function findCardQuad(srcMat) {
+  const fullW = srcMat.cols;
+  const fullH = srcMat.rows;
+  const targetMaxSide = 640;
+  const scale = Math.min(1, targetMaxSide / Math.max(fullW, fullH));
+  const scaleBack = 1 / scale;
+
+  let resized = new cv.Mat();
+  let gray = new cv.Mat();
+  let blurred = new cv.Mat();
+  let edges = new cv.Mat();
+  let closeKernel = cv.Mat.ones(5, 5, cv.CV_8U);
+
+  cv.resize(srcMat, resized, new cv.Size(Math.round(fullW * scale), Math.round(fullH * scale)), 0, 0, cv.INTER_AREA);
+  cv.cvtColor(resized, gray, cv.COLOR_RGBA2GRAY);
+  // 細かい文字や紙目を消して外枠を浮かび上がらせる
+  cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+
+  // パス1: Cannyエッジ検出＋閉処理で途切れた辺をつなぐ
+  cv.Canny(blurred, edges, 50, 150);
+  cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, closeKernel);
+  let bestQuad = extractBestQuadFromBinary(edges, fullW, fullH, scaleBack);
+
+  // パス2: 白机や薄い背景でCannyが弱い場合、適応二値化で再検出
+  if (!bestQuad) {
+    let thresh = new cv.Mat();
+    cv.adaptiveThreshold(blurred, thresh, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 21, 5);
+    cv.morphologyEx(thresh, thresh, cv.MORPH_CLOSE, closeKernel);
+    bestQuad = extractBestQuadFromBinary(thresh, fullW, fullH, scaleBack);
+    thresh.delete();
+  }
+
+  resized.delete();
+  gray.delete();
+  blurred.delete();
+  edges.delete();
+  closeKernel.delete();
+
+  return bestQuad;
+}
+
+// リアルタイム認識ループ（連続2フレーム以上安定したら緑枠表示）
 function detectLoop() {
   if (!isDetecting) return;
-  // ★ 修正点: video要素が存在し、かつ実際に映像サイズが取得できる状態（ready）かチェックする
   if (!video || video.readyState !== 4 || video.style.display === 'none' || !video.videoWidth || !video.videoHeight) {
-    setTimeout(() => requestAnimationFrame(detectLoop), 200);
+    setTimeout(() => requestAnimationFrame(detectLoop), 180);
     return;
   }
 
   let fullMat = cv.imread(video);
   try {
     let quad = findCardQuad(fullMat);
-
     const statusEl = document.getElementById('status-message');
     const guideEl = document.getElementById('guide-frame');
 
     if (quad) {
+      const prev = quadHistory[quadHistory.length - 1];
+      if (prev && isSameQuad(prev, quad)) {
+        quadHistory.push(quad);
+        if (quadHistory.length > 3) quadHistory.shift();
+      } else {
+        quadHistory = [quad];
+      }
+    } else {
+      quadHistory = [];
+    }
+
+    if (quadHistory.length >= 2) {
+      // 直近フレームの平均座標を使って手ブレを軽減
+      const avgQuad = [0, 1, 2, 3].map(idx => ({
+        x: quadHistory.reduce((sum, q) => sum + q[idx].x, 0) / quadHistory.length,
+        y: quadHistory.reduce((sum, q) => sum + q[idx].y, 0) / quadHistory.length
+      }));
+
       isDetected = true;
-      lastDetectedQuad = quad;
+      lastDetectedQuad = avgQuad;
       if (guideEl) guideEl.classList.add('detected');
       if (statusEl) {
         statusEl.classList.add('detected');
@@ -1740,15 +1863,23 @@ function detectLoop() {
       if (captureBtn) captureBtn.classList.remove('active');
     }
   } catch (err) {
-    // 万が一 OpenCV 側で読み込みエラーが出てもループを止めないための安全策
-    console.warn("OpenCV imread 待機中:", err);
-  }finally {
+    console.warn("OpenCV 検出待機中:", err);
+  } finally {
     fullMat.delete();
   }
 
-  setTimeout(() => requestAnimationFrame(detectLoop), 200);
+  setTimeout(() => requestAnimationFrame(detectLoop), 180);
 }
-
+// 4点を少し外側へ広げる（端の文字・角欠け防止の余白2.5%）
+function expandQuadPoints(sortedPts, padRatio = 0.025, maxW = Infinity, maxH = Infinity) {
+  const cx = (sortedPts[0].x + sortedPts[1].x + sortedPts[2].x + sortedPts[3].x) / 4;
+  const cy = (sortedPts[0].y + sortedPts[1].y + sortedPts[2].y + sortedPts[3].y) / 4;
+  return sortedPts.map(pt => ({
+    x: Math.min(Math.max(0, cx + (pt.x - cx) * (1 + padRatio)), maxW),
+    y: Math.min(Math.max(0, cy + (pt.y - cy) * (1 + padRatio)), maxH)
+  }));
+}
+  
 function sortPoints(pts) {
   pts.sort((a, b) => a.y - b.y);
   let topPts = pts.slice(0, 2).sort((a, b) => a.x - b.x);
@@ -1757,24 +1888,27 @@ function sortPoints(pts) {
 }
 
 // ★ モード（横長・縦長）に応じたパース補正サイズ調整
+// モード（横長・縦長）に応じたパース補正＋歪み過大時の安全矩形クロップ
 function warpPerspective(srcMat, quadPoints, mode) {
   try {
-    let sorted = sortPoints(quadPoints);
+    let sorted = sortPoints([...quadPoints]);
+    const distortion = calcCornerDistortion(sorted);
+
+    // 歪みが強すぎる（斜めすぎ・角ズレ）場合は無理に台形補正せず、外接枠から比率切り抜き
+    if (distortion > 0.22) {
+      return cropRectAroundQuad(srcMat, sorted, mode);
+    }
+
+    const padded = expandQuadPoints(sorted, 0.025, srcMat.cols, srcMat.rows);
     let srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
-      sorted[0].x, sorted[0].y,
-      sorted[1].x, sorted[1].y,
-      sorted[2].x, sorted[2].y,
-      sorted[3].x, sorted[3].y
+      padded[0].x, padded[0].y,
+      padded[1].x, padded[1].y,
+      padded[2].x, padded[2].y,
+      padded[3].x, padded[3].y
     ]);
 
-    let cardWidth, cardHeight;
-    if (mode === 'vertical') {
-      cardWidth = 484;
-      cardHeight = 800;
-    } else {
-      cardWidth = 800;
-      cardHeight = 484;
-    }
+    const cardWidth = mode === 'vertical' ? 484 : 800;
+    const cardHeight = mode === 'vertical' ? 800 : 484;
 
     let dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
       0, 0,
@@ -1802,14 +1936,78 @@ function warpPerspective(srcMat, quadPoints, mode) {
   }
 }
 
-function cropFallbackROI(srcMat) {
+// 4点の外接矩形から名刺比率で切り抜く安全パス
+function cropRectAroundQuad(srcMat, sortedPts, mode) {
+  try {
+    const padded = expandQuadPoints(sortedPts, 0.04, srcMat.cols, srcMat.rows);
+    const xs = padded.map(p => p.x);
+    const ys = padded.map(p => p.y);
+    let minX = Math.max(0, Math.floor(Math.min(...xs)));
+    let maxX = Math.min(srcMat.cols, Math.ceil(Math.max(...xs)));
+    let minY = Math.max(0, Math.floor(Math.min(...ys)));
+    let maxY = Math.min(srcMat.rows, Math.ceil(Math.max(...ys)));
+
+    let boxW = maxX - minX;
+    let boxH = maxY - minY;
+    if (boxW < 40 || boxH < 40) return false;
+
+    const targetRatio = mode === 'vertical' ? (55 / 91) : (91 / 55);
+    if (boxW / boxH > targetRatio) {
+      const needH = Math.round(boxW / targetRatio);
+      const diff = needH - boxH;
+      minY = Math.max(0, minY - Math.floor(diff / 2));
+      boxH = Math.min(srcMat.rows - minY, needH);
+    } else {
+      const needW = Math.round(boxH * targetRatio);
+      const diff = needW - boxW;
+      minX = Math.max(0, minX - Math.floor(diff / 2));
+      boxW = Math.min(srcMat.cols - minX, needW);
+    }
+
+    let roi = srcMat.roi(new cv.Rect(minX, minY, boxW, boxH));
+    let resized = new cv.Mat();
+    const outW = mode === 'vertical' ? 484 : 800;
+    const outH = mode === 'vertical' ? 800 : 484;
+    cv.resize(roi, resized, new cv.Size(outW, outH), 0, 0, cv.INTER_AREA);
+
+    let outputCanvas = document.getElementById('outputCanvas');
+    if (outputCanvas) {
+      outputCanvas.width = outW;
+      outputCanvas.height = outH;
+      cv.imshow('outputCanvas', resized);
+    }
+
+    roi.delete();
+    resized.delete();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}  
+// 縦横モード両対応のフォールバック切り抜き
+function cropFallbackROI(srcMat, mode = currentCardMode) {
   let w = srcMat.cols;
   let h = srcMat.rows;
+  let cropW, cropH;
 
-  let cropW = Math.floor(w * 0.82);
-  let cropH = Math.floor(cropW * 55 / 91);
-  let startX = Math.floor((w - cropW) / 2);
-  let startY = Math.floor((h - cropH) / 2);
+  if (mode === 'vertical') {
+    cropH = Math.floor(h * 0.62);
+    cropW = Math.floor(cropH * 55 / 91);
+    if (cropW > w * 0.85) {
+      cropW = Math.floor(w * 0.85);
+      cropH = Math.floor(cropW * 91 / 55);
+    }
+  } else {
+    cropW = Math.floor(w * 0.82);
+    cropH = Math.floor(cropW * 55 / 91);
+    if (cropH > h * 0.85) {
+      cropH = Math.floor(h * 0.85);
+      cropW = Math.floor(cropH * 91 / 55);
+    }
+  }
+
+  let startX = Math.max(0, Math.floor((w - cropW) / 2));
+  let startY = Math.max(0, Math.floor((h - cropH) / 2));
 
   let rect = new cv.Rect(startX, startY, cropW, cropH);
   let roi = srcMat.roi(rect);
