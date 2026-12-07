@@ -1105,11 +1105,25 @@ body.adjust-mode #adjustBtn {
 <div id="page-camera" class="page">
   <div id="camera-container">
     <!-- ★ ステータスメッセージとモード切替ボタンを上部にまとめて配置 -->
-    <div style="display: flex; flex-direction: column; align-items: center; width: 100%; z-index: 12; position: absolute; top: 15px;">
-      <div id="status-message" style="position: relative; margin-top: 0;">名刺をガイド枠内に合わせてください</div>
-      <button id="adjustBtn" type="button" style="display: none; padding: 6px 14px; font-size: 13px; border-radius: 999px;">
+    <!-- 上部：ステータス表示エリアの直下に「調整」および「保存・キャンセル」を配置 -->
+<div id="statusArea" style="position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px;">
+  <div id="status-message">名刺をガイド枠内に合わせてください</div>
+
+  <!-- 通常プレビュー時：調整ボタン -->
+  <button id="adjustBtn" type="button" style="display: none; padding: 6px 14px; font-size: 13px; border-radius: 999px;">
     調整
   </button>
+
+  <!-- 調整モード中：保存・キャンセルボタン -->
+  <div id="adjustControls" style="display: none; gap: 8px; align-items: center; justify-content: center;">
+    <button id="saveAdjustBtn" type="button" style="padding: 6px 14px; font-size: 13px; border-radius: 999px;">
+      保存
+    </button>
+    <button id="cancelAdjustBtn" type="button" style="padding: 6px 14px; font-size: 13px; border-radius: 999px;">
+      キャンセル
+    </button>
+  </div>
+</div>
     </div>
     <video id="video" playsinline autoplay></video>
     <div id="guide-frame"></div>
@@ -1142,11 +1156,6 @@ body.adjust-mode #adjustBtn {
         <button id="retryBackBtn" class="action-btn">裏面撮り直し</button>
         <button id="retryAllBtn" class="action-btn">最初から直す</button>
       </div>
-  　　<!-- 調整モード中の操作ボタン群（初期は非表示） -->
-<div id="adjustControls" style="display: none; gap: 10px; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 30;">
-  <button id="saveAdjustBtn" type="button" class="action-btn">保存</button>
-  <button id="cancelAdjustBtn" type="button" class="action-btn">キャンセル</button>
-</div>
     </div>
   </div>
 
