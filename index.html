@@ -298,31 +298,40 @@
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   }
 
+  /* 調整モード中は上部ステータス・保存・キャンセルをマスクより前面に出してくっきり表示 */
+body.adjust-mode #statusArea {
+  z-index: 30 !important;
+  opacity: 1 !important;
+}
   /* 調整モード中の表示制御（半透明化防止＆下部アクションボタン類非表示） */
-  body.adjust-mode #statusArea,
-  body.adjust-mode #statusArea #status-message,
-  body.adjust-mode #adjustControls,
-  body.adjust-mode #saveAdjustBtn,
-  body.adjust-mode #cancelAdjustBtn {
-    opacity: 1 !important;
-    backdrop-filter: none !important;
-  }
+body.adjust-mode #statusArea #status-message,
+body.adjust-mode #adjustControls,
+body.adjust-mode #saveAdjustBtn,
+body.adjust-mode #cancelAdjustBtn {
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+}
 
-  body.adjust-mode #statusArea #status-message {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  }
+ body.adjust-mode #statusArea #status-message {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important;
+}
 
   body.adjust-mode #saveAdjustBtn {
-    background: #10b981 !important;
-    color: #ffffff !important;
-  }
+  background: #10b981 !important;
+  color: #ffffff !important;
+  border: 1.5px solid #a7f3d0 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important;
+}
 
-  body.adjust-mode #cancelAdjustBtn {
-    background: #334155 !important;
-    color: #ffffff !important;
-  }
+ body.adjust-mode #cancelAdjustBtn {
+  background: #334155 !important;
+  color: #ffffff !important;
+  border: 1.5px solid #cbd5e1 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important;
+}
 
   body.adjust-mode #adjustBtn,
   body.adjust-mode #actionBtns,
@@ -2123,29 +2132,43 @@ function cropFallbackROI(srcMat, mode = currentCardMode) {
   roi.delete();
 }
 
-let viewingSide = 'front'; // 'front' または 'back'（プレビュー表示中の面）
-let isFlipping = false;    // 裏返しアニメーション中の連打防止
+let viewingSide = 'front';      // 'front' または 'back'（プレビュー表示中の面）
+let isFlipping = false;         // 裏返しアニメーション中の連打防止
+let isStatusFlipping = false;   // ステータス反転アニメーション中の連打防止
 
-// 上部ステータスメッセージだけを更新するヘルパー
-let isStatusFlipping = false;
+// ステータスメッセージの文言を生成
+function getPreviewStatusText(side, hasBack) {
+  if (!hasBack) {
+    return '表面プレビュー（裏面を撮影するか送信してください）';
+  }
+  return side === 'back'
+    ? '裏面を表示中（タップで表面に変更）'
+    : '表面を表示中（タップで裏面に変更）';
+}
 
-// ステータスメッセージの文言と「くるっと切替」アニメーション
+// ステータスメッセージの文言更新（animate = true でくるっと切替）
 function updatePreviewStatusText(side, hasBack, animate = false) {
   const statusEl = document.getElementById('status-message');
   if (!statusEl) return;
   statusEl.classList.remove('detected');
 
-  const nextText = hasBack
-    ? (side === 'back'
-      ? '裏面を表示中（タップで表面に変更）'
-      : '表面を表示中（タップで裏面に変更）')
-    : '表面プレビュー（裏面を撮影するか送信してください）';
+  const nextText = getPreviewStatusText(side, hasBack);
+  statusEl.style.cursor = hasBack ? 'pointer' : 'default';
 
   // 初回表示や文言が変わらない場合は即反映
-  if (!animate || statusEl.textContent === nextText || isStatusFlipping) {
+  if (!animate || statusEl.textContent === nextText) {
     statusEl.style.transition = 'none';
     statusEl.style.transform = 'scaleX(1)';
     statusEl.textContent = nextText;
+    return;
+  }
+
+  // アニメーション中なら一度リセットして確実に最新文言へ
+  if (isStatusFlipping) {
+    statusEl.style.transition = 'none';
+    statusEl.style.transform = 'scaleX(1)';
+    statusEl.textContent = nextText;
+    isStatusFlipping = false;
     return;
   }
 
@@ -2165,7 +2188,7 @@ function updatePreviewStatusText(side, hasBack, animate = false) {
   }, 140);
 }
 
-// プレビュー表示中の面（表面/裏面）と上部案内を更新
+// プレビュー表示中の面（表面/裏面）と上部案内を初期・通常描画
 function renderSinglePreview(side = viewingSide) {
   const guidePreview = document.getElementById('guidePreview');
   const previewContainer = document.getElementById('previewContainer');
@@ -2185,10 +2208,10 @@ function renderSinglePreview(side = viewingSide) {
   guidePreview.src = targetSrc;
   guidePreview.style.display = 'block';
 
-  updatePreviewStatusText(targetSide, hasBack);
+  updatePreviewStatusText(targetSide, hasBack, false);
 }
 
-// くるっと裏返すアニメーション付きで表裏を切り替え
+// 画像とステータスの両方をくるっと裏返しながら表裏切替
 function flipPreviewSide(nextSide) {
   const guidePreview = document.getElementById('guidePreview');
   const hasBack = Boolean(capturedImages.front && capturedImages.back);
@@ -2199,7 +2222,9 @@ function flipPreviewSide(nextSide) {
 
   isFlipping = true;
   viewingSide = nextSide;
-  updatePreviewStatusText(nextSide, true);
+
+  // ステータス文言もアニメーション付きで同時にくるっと切替
+  updatePreviewStatusText(nextSide, true, true);
 
   // 前半：横幅を縮めて裏返す直前へ
   guidePreview.style.transition = 'transform 0.16s ease-in';
@@ -2217,16 +2242,18 @@ function flipPreviewSide(nextSide) {
       isFlipping = false;
     }, 180);
   }, 160);
-}  
+}
 
-// プレビュー画像タップで表裏を切り替え（両面撮影済みの場合のみ）
-document.getElementById('guidePreview')?.addEventListener('click', () => {
-  if (isAdjusting) return;
+// 画像タップ・上部テキストタップ共通の切替ハンドラ
+function handlePreviewToggleClick() {
+  if (isAdjusting || isFlipping) return;
   if (!capturedImages.front || !capturedImages.back) return;
   const nextSide = viewingSide === 'back' ? 'front' : 'back';
   flipPreviewSide(nextSide);
-});
-  
+}
+
+document.getElementById('guidePreview')?.addEventListener('click', handlePreviewToggleClick);
+document.getElementById('status-message')?.addEventListener('click', handlePreviewToggleClick);
 function generateShortCardId() {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
