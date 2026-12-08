@@ -1073,6 +1073,13 @@ body.adjust-mode #adjustBtn {
   z-index: 25;
 }  
 
+/* 調整モード中はガイド枠をプレビューより手前に表示（タッチ操作は透過） */
+body.adjust-mode #guide-frame {
+  display: block !important;
+  z-index: 26;
+  pointer-events: none;
+}  
+
   
 </style>
   <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js"></script>
@@ -2411,6 +2418,7 @@ function applyAdjustTransform() {
 // 調整モード開始
 function enterAdjustMode() {
   const guidePreview = document.getElementById('guidePreview');
+  const guideFrame = document.getElementById('guide-frame');
   const statusEl = document.getElementById('status-message');
   const targetSide = (viewingSide === 'back' && capturedImages.back) ? 'back' : 'front';
   const targetSrc = targetSide === 'back' ? capturedImages.back : capturedImages.front;
@@ -2427,6 +2435,10 @@ function enterAdjustMode() {
   guidePreview.style.display = 'block';
   applyAdjustTransform();
 
+  if (guideFrame) {
+    guideFrame.style.display = 'block';
+  }
+
   if (adjustControls) adjustControls.style.display = 'flex';
   if (statusEl) {
     statusEl.classList.remove('detected');
@@ -2438,6 +2450,7 @@ function enterAdjustMode() {
 // 調整モード終了（通常プレビューへ復帰）
 function exitAdjustMode(sideToShow = viewingSide) {
   const guidePreview = document.getElementById('guidePreview');
+  const guideFrame = document.getElementById('guide-frame');
 
   isAdjusting = false;
   touchGesture.mode = null;
@@ -2448,6 +2461,9 @@ function exitAdjustMode(sideToShow = viewingSide) {
 
   if (guidePreview) {
     guidePreview.classList.remove('adjust-target');
+  }
+  if (guideFrame) {
+    guideFrame.style.display = 'none';
   }
 
   renderSinglePreview(sideToShow);
