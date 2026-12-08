@@ -8,7 +8,7 @@
   <link rel="icon" href="favicon.ico" type="image/x-icon">
 <style>
   /* ---------------------------------------------------------
-     1. 変数・全体基本設定
+1. 変数・全体基本設定
      --------------------------------------------------------- */
   :root {
     --primary: #4f46e5;
@@ -25,7 +25,7 @@
     --shadow-sm: 0 2px 8px rgba(0,0,0,0.06);
   }
 
-  * {
+  *, *::before, *::after {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
   }
@@ -47,7 +47,7 @@
   }
 
   /* ---------------------------------------------------------
-     2. ページ共通・切り替え制御
+2. ページ共通・切り替え制御
      --------------------------------------------------------- */
   .page {
     height: calc(100vh - 65px);
@@ -114,7 +114,7 @@
   }
 
   /* ---------------------------------------------------------
-     3. ログイン画面 (#page-login)
+3. ログイン画面 (#page-login)
      --------------------------------------------------------- */
   #page-login {
     height: 100vh;
@@ -174,7 +174,7 @@
   }
 
   /* ---------------------------------------------------------
-     4. カメラ撮影画面 (#page-camera)
+4. カメラ撮影画面 (#page-camera)
      --------------------------------------------------------- */
   #page-camera.active {
     display: block !important;
@@ -194,6 +194,10 @@
     overflow: hidden;
   }
 
+  body.preview-mode #camera-container {
+    background: #000000;
+  }
+
   #video {
     position: absolute;
     top: 0;
@@ -204,11 +208,22 @@
     z-index: 1;
   }
 
-  #status-message {
-    position: relative;
+  /* 上部ステータス＆調整ボタンエリア */
+  #statusArea {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
     z-index: 12;
-    margin-top: 25px;
-    background: rgba(255, 255, 255, 0.9);
+    position: absolute;
+    top: 15px;
+    pointer-events: none;
+  }
+
+  #statusArea #status-message {
+    position: relative;
+    margin-top: 0;
+    background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(8px);
     color: #0f172a;
     padding: 8px 20px;
@@ -217,6 +232,8 @@
     font-weight: 600;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
     transition: all 0.2s ease;
+    pointer-events: auto;
+    transform-origin: center center;
   }
 
   #status-message.detected {
@@ -224,6 +241,96 @@
     color: #ffffff;
   }
 
+  #adjustBtn,
+  #saveAdjustBtn,
+  #cancelAdjustBtn {
+    margin-top: 10px;
+    padding: 6px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    border-radius: 999px;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
+  }
+
+  /* 通常プレビュー時の調整ボタン：黒背景でもはっきり目立つ明るいピルボタン */
+  #adjustBtn {
+    background: #ffffff;
+    color: #0f172a;
+    border: 1.5px solid #e2e8f0;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+
+  #adjustBtn:hover {
+    background: #f1f5f9;
+  }
+
+  #adjustBtn:active,
+  #saveAdjustBtn:active,
+  #cancelAdjustBtn:active {
+    transform: scale(0.95);
+  }
+
+  #adjustControls {
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #adjustControls > button {
+    pointer-events: auto;
+  }
+
+  #saveAdjustBtn {
+    background: #10b981;
+    border: 1.5px solid #a7f3d0;
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+
+  #cancelAdjustBtn {
+    background: #334155;
+    border: 1.5px solid #94a3b8;
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+
+  /* 調整モード中の表示制御（半透明化防止＆下部アクションボタン類非表示） */
+  body.adjust-mode #statusArea,
+  body.adjust-mode #statusArea #status-message,
+  body.adjust-mode #adjustControls,
+  body.adjust-mode #saveAdjustBtn,
+  body.adjust-mode #cancelAdjustBtn {
+    opacity: 1 !important;
+    backdrop-filter: none !important;
+  }
+
+  body.adjust-mode #statusArea #status-message {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+
+  body.adjust-mode #saveAdjustBtn {
+    background: #10b981 !important;
+    color: #ffffff !important;
+  }
+
+  body.adjust-mode #cancelAdjustBtn {
+    background: #334155 !important;
+    color: #ffffff !important;
+  }
+
+  body.adjust-mode #adjustBtn,
+  body.adjust-mode #actionBtns,
+  body.adjust-mode #controls {
+    display: none !important;
+  }
+
+  /* ガイド枠・半透明マスク・プレビュー */
   #guide-frame {
     position: absolute;
     top: 50%;
@@ -247,6 +354,12 @@
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5), 0 0 20px rgba(16, 185, 129, 0.8) !important;
   }
 
+  body.adjust-mode #guide-frame {
+    display: block !important;
+    z-index: 26;
+    pointer-events: none;
+  }
+
   #guidePreview {
     position: absolute;
     top: 50%;
@@ -262,6 +375,20 @@
     background: #000;
     box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
     display: none;
+  }
+
+  #guidePreview.adjust-target {
+    touch-action: none;
+    user-select: none;
+    z-index: 25;
+  }
+
+  #guide-frame.vertical-mode,
+  #guidePreview.vertical-mode {
+    width: calc(60vh * 55 / 91);
+    max-width: 240px;
+    height: 60vh;
+    max-height: 400px;
   }
 
   #previewContainer {
@@ -294,16 +421,14 @@
     position: absolute;
     bottom: 25px;
     left: 0;
-    z-index: 30;
+    z-index: 20;
     width: 100%;
     display: flex;
-    flex-direction: column; /* 縦並びにしてボタン同士が重ならないようにする */
+    flex-direction: column;
     align-items: center;
     gap: 12px;
     padding: 0 20px;
-   
   }
-
 
   #capture-btn {
     width: 72px;
@@ -318,7 +443,7 @@
     align-items: center;
     transition: all 0.2s ease;
     position: relative;
-    z-index: 30;
+    z-index: 20;
   }
 
   #capture-btn::after {
@@ -357,7 +482,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    white-space: nowrap; /* 文字が変に改行されないようにする */
+    white-space: nowrap;
   }
 
   #sendBtn { background: var(--success); }
@@ -365,86 +490,102 @@
   #retryBackBtn { background: #d97706; }
   #retryAllBtn { background: var(--danger); }
 
-/* ---------------------------------------------------------
-   5. 検索ページ (#page-search)
-   --------------------------------------------------------- */
-.search-header {
-  position: sticky;
-  top: 0;
-  background: #e2e8f0;
-  padding: 16px;
-  z-index: 20;
-  border-bottom: 1px solid #cbd5e1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  
-  /* ★ スムーズに隠すためのトランジション設定 */
-  transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
-  transform: translateY(0);
-}
+  .mode-select-btn {
+    padding: 8px 20px;
+    min-width: 90px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 18px;
+    border: 1.5px solid rgba(255, 255, 255, 0.6);
+    background: rgba(15, 23, 42, 0.6);
+    color: #ffffff;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+    text-align: center;
+  }
 
-/* ★ 上スクロール等で隠すときに付与するクラス */
-.search-header.is-hidden {
-  transform: translateY(-100%);
-  opacity: 0;
-  pointer-events: none; /* 隠れている時はクリックできないようにする */
-}  
+  .mode-select-btn.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.4);
+  }
 
-.search-header input {
-  width: 100%;
-  padding: 14px 16px;
-  border-radius: 25px;
-  border: 1.5px solid #94a3b8;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 16px;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.06);
-  transition: all 0.2s ease;
-}
+  /* ---------------------------------------------------------
+5. 検索ページ (#page-search)
+     --------------------------------------------------------- */
+  .search-header {
+    position: sticky;
+    top: 0;
+    background: #e2e8f0;
+    padding: 16px;
+    z-index: 20;
+    border-bottom: 1px solid #cbd5e1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+    transform: translateY(0);
+  }
 
- .search-header input::placeholder {
-  color: #64748b;
-}
+  .search-header.is-hidden {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .search-header input {
+    width: 100%;
+    padding: 14px 16px;
+    border-radius: 25px;
+    border: 1.5px solid #94a3b8;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 16px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    transition: all 0.2s ease;
+  }
+
+  .search-header input::placeholder {
+    color: #64748b;
+  }
 
   .search-header input:focus {
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
   }
 
-  /* 検索エリア＆チェックボックスの装飾 */
-.search-container {
-  margin-bottom: 16px;
-}
+  .search-container {
+    margin-bottom: 16px;
+  }
 
-  /* チェックボックスと並び替えをまとめる行 */
-.search-actions-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-  color: #495057;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+  .search-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #495057;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
 
-  /* 並び替えセレクトボックスの親 */
-.sort-container {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
+  .sort-container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
 
-.sort-container select {
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1.5px solid #cbd5e1;
-  background: #fff;
-  font-size: 13px;
-  color: #0f172a;
-  cursor: pointer;
-}
+  .sort-container select {
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1.5px solid #cbd5e1;
+    background: #fff;
+    font-size: 13px;
+    color: #0f172a;
+    cursor: pointer;
+  }
 
   #card-container {
     padding: 12px 16px 80px 16px;
@@ -456,7 +597,7 @@
     padding: 14px 16px;
     margin-bottom: 12px;
     display: flex;
-    align-items: center; /* ★ 縦長のサムネイルが入っても上部が揃うように変更 */
+    align-items: center;
     gap: 14px;
     box-shadow: var(--shadow-sm);
     cursor: pointer;
@@ -468,10 +609,9 @@
     transform: scale(0.98);
   }
 
-/* 検索ページのサムネイル（横幅を76pxに固定し、比率に応じて高さが自動で変わる） */
   .card-thumb-box {
     width: 76px;
-    aspect-ratio: 91 / 55; /* 横型名刺の比率（デフォルト） */
+    aspect-ratio: 91 / 55;
     border-radius: 6px;
     overflow: hidden;
     background: #f1f5f9;
@@ -481,12 +621,11 @@
     align-items: center;
     justify-content: center;
   }
-  
-/* ★ 追加：縦型名刺のときは縦長の比率（55:91）に変更して高さを自動調整 */
+
   .card-thumb-box.vertical-thumb {
-    aspect-ratio: 55 / 91; 
+    aspect-ratio: 55 / 91;
   }
-  
+
   .card-thumb-box img {
     width: 100%;
     height: 100%;
@@ -543,7 +682,7 @@
   }
 
   /* ---------------------------------------------------------
-     6. 詳細・編集モーダル (#detail-modal)
+6. 詳細・編集モーダル (#detail-modal)
      --------------------------------------------------------- */
   #detail-modal {
     position: fixed;
@@ -593,7 +732,6 @@
     background: #f1f5f9;
   }
 
- /* 画像プレビュー容器（デフォルト：片面時は中央に1列配置） */
   .card-preview-container {
     display: flex;
     flex-direction: column;
@@ -602,12 +740,13 @@
     margin-bottom: 16px;
     width: 100%;
   }
-  
-　/* 2枚（表裏両方）ある場合のグリッド設定 */
+
   .card-preview-container.has-both {
     display: grid;
-    gap: 10px;
+    gap: 12px;
+    justify-content: center;
   }
+
   .preview-item {
     display: flex;
     flex-direction: column;
@@ -616,10 +755,9 @@
     max-width: 360px;
   }
 
-  /* --- 詳細ページのプレビュー関連 --- */
   .preview-item img {
     width: 100%;
-    aspect-ratio: 91 / 55; /* 横型名刺標準 */
+    aspect-ratio: 91 / 55;
     object-fit: contain;
     border-radius: 6px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
@@ -628,7 +766,6 @@
     transition: opacity 0.2s;
   }
 
-  /* ★ 追加：縦型名刺プレビューのアスペクト比適用 */
   .preview-item.vertical-preview img {
     aspect-ratio: 55 / 91;
   }
@@ -641,50 +778,41 @@
     display: none !important;
   }
 
-  /* ★ 追加：片面（1枚）表示のときのサイズを2列表示の1枚分に固定 */
   .card-preview-container.has-single .preview-item {
-    max-width: 320px; /* 横型名刺の2列時と同じサイズに固定 */
+    max-width: 320px;
   }
-  .card-preview-container.has-single.is-vertical-container .preview-item {
-    max-width: 190px; /* 縦型名刺の2列時と同じサイズに固定 */
-  }
-  /* 両面ある場合（has-both）のグリッド設定 */
-  .card-preview-container.has-both {
-    display: grid;
-    gap: 12px;
-    justify-content: center;
-  }
-  
 
-  /* ★ 追加：縦型名刺の両面：スマホも含めて表裏を横に2列表示 */
+  .card-preview-container.has-single.is-vertical-container .preview-item {
+    max-width: 190px;
+  }
+
   .card-preview-container.has-both.is-vertical-container {
     grid-template-columns: repeat(2, 1fr);
     max-width: 380px;
     margin: 0 auto;
     gap: 10px;
   }
+
   .card-preview-container.has-both.is-vertical-container .preview-item {
     max-width: 100%;
   }
- 
-  /* --- スマートフォンなどの狭い画面用（レスポンシブ） --- */
-@media (max-width: 600px) {
-  .search-actions-row {
-    flex-direction: column; /* 狭い画面では縦並びに切り替え */
-    align-items: stretch;
-    gap: 10px;
+
+  @media (max-width: 600px) {
+    .search-actions-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .sort-container {
+      justify-content: space-between;
+    }
+
+    .sort-container select {
+      flex: 1;
+    }
   }
 
-  .sort-container {
-    justify-content: space-between; /* ラベルとセレクトボックスの幅を確保 */
-  }
-
-  .sort-container select {
-    flex: 1; /* スマホでセレクトボックスを押しやすく広げる */
-  }
-}
-
-  /* 768px以下（スマホなど）は両面でも縦に1列 */
   @media (max-width: 768px) {
     .card-preview-container.has-both {
       grid-template-columns: 1fr;
@@ -695,20 +823,17 @@
     }
   }
 
-  /* 769px以上（PCなど）で両面ある場合は横に2列表示 */
   @media (min-width: 769px) {
     .card-preview-container.has-both {
       grid-template-columns: repeat(2, auto);
-      justify-content: center;              /* グリッド全体を真ん中に配置 */
+      justify-content: center;
       gap: 16px;
     }
     .card-preview-container.has-both .preview-item {
-      max-width:320px;
+      max-width: 320px;
     }
   }
 
-
-  /* モーダルフォーム */
   .form-group {
     margin-bottom: 14px;
   }
@@ -751,7 +876,6 @@
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
   }
 
-  /* 閲覧モード時 (readonly) */
   #detail-modal input[readonly],
   #detail-modal textarea[readonly],
   .form-group textarea.auto-resize[readonly] {
@@ -761,7 +885,6 @@
     cursor: default;
   }
 
-  /* メタ情報グリッド */
   .meta-info-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -800,13 +923,12 @@
       padding: 8px 16px;
     }
     #detail-modal .modal-footer,
-  #detail-modal #view-buttons,
-  #detail-modal #edit-buttons {
-    display: none !important;
+    #detail-modal #view-buttons,
+    #detail-modal #edit-buttons {
+      display: none !important;
+    }
   }
-}
 
-  /* モーダルフッター */
   .modal-footer {
     flex-shrink: 0;
     background: #e2e8f0;
@@ -840,13 +962,12 @@
   .btn-darkgray { background-color: #64748b; }
   .btn-green { background-color: #10b981; }
 
-  /* キャンセルボタン用の確実な表示制御用クラス */
   .action-btn.is-visible {
     display: flex !important;
   }
 
   /* ---------------------------------------------------------
-     7. 画像拡大ライトボックス (#image-lightbox-modal)
+7. 画像拡大ライトボックス (#image-lightbox-modal)
      --------------------------------------------------------- */
   .lightbox-modal {
     display: none;
@@ -901,7 +1022,7 @@
   }
 
   /* ---------------------------------------------------------
-     8. 共通ボタン・下部ナビゲーション
+8. 共通ボタン・下部ナビゲーション
      --------------------------------------------------------- */
   .btn-primary {
     width: 100%;
@@ -956,209 +1077,73 @@
     font-weight: bold;
   }
 
- /* ユーザー情報バー */
-.user-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  background-color: #f8f9fa;
-  border-radius: 8px;
-  margin-bottom: 12px;
-  font-size: 13px;
-  color: #495057;
-  border: 1px solid #e9ecef;
-}
-.user-info {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
+  .user-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background-color: #f8f9fa;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: #495057;
+    border: 1px solid #e9ecef;
+  }
 
-.user-name {
-  font-weight: bold;
-  color: #212529;
-}
+  .user-info {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
 
-.user-code {
-  color: #6c757d;
-  font-size: 12px;
-}
+  .user-name {
+    font-weight: bold;
+    color: #212529;
+  }
 
-.logout-btn {
-  background: none;
-  border: 1px solid #ced4da;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #6c757d;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
+  .user-code {
+    color: #6c757d;
+    font-size: 12px;
+  }
 
-.logout-btn:hover {
-  background-color: #e9ecef;
-  color: #dc3545;
-  border-color: #dc3545;
-}
-
-
-
-/* チェックボックスのラベル */
-.filter-checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0; /* 余計なマージンをリセット */
-  font-size: 13px;
-  color: #495057;
-  cursor: pointer;
-  user-select: none;
-}
-
-.filter-checkbox-label input[type="checkbox"] {
-  width: 12px;          /* 幅を12pxに固定 */
-  height: 12px;         /* 高さを12pxに固定 */
-  min-width: 12px;      /* 縮小時に潰れるのを防ぐ */
-  min-height: 12px;     /* 縮小時に潰れるのを防ぐ */
-  cursor: pointer;
-  flex-shrink: 0;       /* 勝手に縮まないようにする */
-  margin: 0;
-  accent-color: #0d6efd; /* チェック時の青色 */
-}
-  
-/* モード切替ボタン（楕円・右側縦並び用） */
-  .mode-select-btn {
-    padding: 8px 20px;
-    min-width: 90px;     /* ★ 最低限の横幅を確保する */
-    font-size: 13px;     /* ★ 文字サイズも少し余裕を持たせる */
-    font-weight: 600;
-    border-radius: 18px;
-    border: 1.5px solid rgba(255, 255, 255, 0.6);
-    background: rgba(15, 23, 42, 0.6);
-    color: #ffffff;
+  .logout-btn {
+    background: none;
+    border: 1px solid #ced4da;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #6c757d;
     cursor: pointer;
-    backdrop-filter: blur(4px);
     transition: all 0.2s ease;
-    white-space: nowrap;
-    text-align: center;
   }
-  
-  .mode-select-btn.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.4);
+
+  .logout-btn:hover {
+    background-color: #e9ecef;
+    color: #dc3545;
+    border-color: #dc3545;
   }
-  
-  /* 縦長モード時のガイドフレーム形状 */
-  #guide-frame.vertical-mode {
-    width: calc(60vh * 55 / 91);
-    max-width: 240px;
-    height: 60vh;
-    max-height: 400px;
+
+  .filter-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 13px;
+    color: #495057;
+    cursor: pointer;
+    user-select: none;
   }
-  #guidePreview.vertical-mode {
-    width: calc(60vh * 55 / 91);
-    max-width: 240px;
-    height: 60vh;
-    max-height: 400px;
-  }  
-  /* 調整モード中はステータス直下の「調整」ボタンを隠す */
-body.adjust-mode #adjustBtn {
-  display: none !important;
-}
 
-/* 調整モード中はガイド枠をプレビューより手前に表示（タッチ操作は透過） */
-body.adjust-mode #guide-frame {
-  display: block !important;
-  z-index: 26;
-  pointer-events: none;
-}  
-  /* プレビュー時は背景を黒表示にする */
-body.preview-mode #camera-container {
-  background: #000000;
-}
-
-  /* ステータスメッセージと調整ボタン群の余白・デザイン */
-#statusArea {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  z-index: 12;
-  position: absolute;
-  top: 15px;
-  pointer-events: none;
-}
-
-#statusArea #status-message {
-  position: relative;
-  margin-top: 0;
-  pointer-events: auto;
-  transform-origin: center center;
-}
-
-#adjustBtn,
-#saveAdjustBtn,
-#cancelAdjustBtn {
-  margin-top: 10px; /* ★ ステータスメッセージとの余白をしっかり確保 */
-  padding: 6px 16px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(15, 23, 42, 0.78);
-  color: #f8fafc;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
-  cursor: pointer;
-  pointer-events: auto;
-  transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
-} 
-  
-#adjustBtn:active,
-#saveAdjustBtn:active,
-#cancelAdjustBtn:active {
-  transform: scale(0.95);
-}
-
-/* 保存ボタンはアクセントカラー（エメラルド系）で役割を明確に */
-#saveAdjustBtn {
-  background: rgba(16, 185, 129, 0.9);
-  border-color: rgba(167, 243, 208, 0.5);
-  color: #ffffff;
-} 
-
-/* キャンセルボタンは少し落ち着いたトーンに */
-#cancelAdjustBtn {
-  background: rgba(51, 65, 85, 0.85);
-  border-color: rgba(203, 213, 225, 0.3);
-  color: #e2e8f0;
-} 
-#adjustControls {
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-#adjustControls > button {
-  pointer-events: auto;
-}
-
-/* 調整モード中は調整ボタンを隠す */
-body.adjust-mode #adjustBtn {
-  display: none !important;
-}
-
-#guidePreview.adjust-target {
-  touch-action: none;
-  user-select: none;
-  z-index: 25;
-}  
-  
-  
+  .filter-checkbox-label input[type="checkbox"] {
+    width: 12px;
+    height: 12px;
+    min-width: 12px;
+    min-height: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: #0d6efd;
+  }
 </style>
   <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js"></script>
 
