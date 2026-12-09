@@ -2588,6 +2588,7 @@ function exitAdjustMode(sideToShow = viewingSide) {
 }
 
 // 調整内容を画像（DataURL）へ焼き込み
+// 調整内容を画像（DataURL）へ焼き込み
 function commitAdjustedImage() {
   return new Promise((resolve) => {
     const guidePreview = document.getElementById('guidePreview');
@@ -2599,28 +2600,31 @@ function commitAdjustedImage() {
 
     const img = new Image();
     img.onload = () => {
-      const outW = img.naturalWidth || 800;
-      const outH = img.naturalHeight || 484;
+      // 90° / 270° のときは縦横を入れ替えて出力
+      const isQuarterTurn = (adjustState.rotation % 180) !== 0;
+      const outW = isQuarterTurn ? img.naturalHeight : img.naturalWidth;
+      const outH = isQuarterTurn ? img.naturalWidth : img.naturalHeight;
 
       const exportCanvas = document.createElement('canvas');
       exportCanvas.width = outW;
       exportCanvas.height = outH;
       const ctx = exportCanvas.getContext('2d');
 
-      // 現在のscale影響を受けにくい表示枠サイズを基準にする
-      const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW;
-      const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH;
+      // 表示枠サイズを基準にして、表示座標 → 出力座標へ変換
+|       const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW; |
+|       const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH; |
       const ratioX = outW / dispW;
       const ratioY = outH / dispH;
 
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, outW, outH);
 
-ctx.save();
-ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
-ctx.scale(adjustState.scale, adjustState.scale);
-ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
-ctx.restore();
+      ctx.save();
+      ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
+      ctx.rotate(adjustState.rotation * Math.PI / 180);
+      ctx.scale(adjustState.scale, adjustState.scale);
+      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2, img.naturalWidth, img.naturalHeight);
+      ctx.restore();
 
       resolve(exportCanvas.toDataURL('image/jpeg', 0.92));
     };
