@@ -2211,7 +2211,8 @@ function renderSinglePreview(side = viewingSide) {
   updatePreviewStatusText(targetSide, hasBack, false);
 }
 
-// 画像とステータスの両方をくるっと裏返しながら表裏切替
+
+// 画像だけをくるっと裏返し、上部テキストは回転させず文言のみ即時切替
 function flipPreviewSide(nextSide) {
   const guidePreview = document.getElementById('guidePreview');
   const hasBack = Boolean(capturedImages.front && capturedImages.back);
@@ -2223,10 +2224,10 @@ function flipPreviewSide(nextSide) {
   isFlipping = true;
   viewingSide = nextSide;
 
-  // ステータス文言もアニメーション付きで同時にくるっと切替
-  updatePreviewStatusText(nextSide, true, true);
+  // ★ 上部テキストは回転させず、文言だけを即時変更
+  updatePreviewStatusText(nextSide, true, false);
 
-  // 前半：横幅を縮めて裏返す直前へ
+  // 前半：画像の横幅を縮めて裏返す直前へ
   guidePreview.style.transition = 'transform 0.16s ease-in';
   guidePreview.style.transform = 'translate(-50%, -50%) scaleX(0.04)';
 
@@ -2251,9 +2252,10 @@ function handlePreviewToggleClick() {
   const nextSide = viewingSide === 'back' ? 'front' : 'back';
   flipPreviewSide(nextSide);
 }
-
+  
 document.getElementById('guidePreview')?.addEventListener('click', handlePreviewToggleClick);
 document.getElementById('status-message')?.addEventListener('click', handlePreviewToggleClick);
+
 function generateShortCardId() {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
