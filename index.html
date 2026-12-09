@@ -1195,12 +1195,10 @@ body.adjust-mode #cancelAdjustBtn {
 
   <!-- 調整モード中：保存・キャンセルボタン -->
   <div id="adjustControls" style="display: none;">
-    <button id="saveAdjustBtn" type="button">
-      保存
-    </button>
-    <button id="cancelAdjustBtn" type="button">
-      キャンセル
-    </button>
+    <button id="rotateLeftBtn" type="button" onclick="rotateAdjust(-90)">↺</button>
+<button id="rotateRightBtn" type="button" onclick="rotateAdjust(90)">↻</button>
+    <button id="saveAdjustBtn" type="button">保存</button>
+    <button id="cancelAdjustBtn" type="button">キャンセル</button>
   </div>
 </div>
     <video id="video" playsinline autoplay></video>
@@ -2504,6 +2502,7 @@ let adjustState = {
   scale: 1,
   tx: 0,
   ty: 0
+  rotation: 0   // 0, 90, 180, 270 のいずれか
 };
 
 // タッチ操作用の一時状態
@@ -2528,7 +2527,9 @@ function applyAdjustTransform() {
   if (!guidePreview) return;
   guidePreview.style.transition = 'none';
   guidePreview.style.transform =
-    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) scale(${adjustState.scale})`;
+    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) ` +
+    `rotate(${adjustState.rotation}deg) scale(${adjustState.scale})`;
+  applyRotationFrame();
 }
 
 // 調整モード開始
@@ -2615,11 +2616,11 @@ function commitAdjustedImage() {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, outW, outH);
 
-      ctx.save();
-      ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
-      ctx.scale(adjustState.scale, adjustState.scale);
-      ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
-      ctx.restore();
+ctx.save();
+ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
+ctx.scale(adjustState.scale, adjustState.scale);
+ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
+ctx.restore();
 
       resolve(exportCanvas.toDataURL('image/jpeg', 0.92));
     };
@@ -2741,8 +2742,38 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('mouseup', () => {
   isMouseDragging = false;
-});  
+}); 
 
+// 回転角に応じてプレビュー枠の縦横比を変更
+function applyRotationFrame() {
+  const guidePreview = document.getElementById('guidePreview');
+  const guideFrame = document.getElementById('guide-frame');
+  const isQuarterTurn = (adjustState.rotation % 180) !== 0;
+
+  [guidePreview, guideFrame].forEach(el => {
+    if (!el) return;
+    if (isQuarterTurn) {
+      // 90° / 270°：縦長枠
+      el.style.width = 'calc(60vh * 55 / 91)';
+      el.style.maxWidth = '240px';
+      el.style.height = '60vh';
+      el.style.maxHeight = '400px';
+    } else {
+      // 0° / 180°：横長枠
+      el.style.width = '82vw';
+      el.style.maxWidth = '380px';
+      el.style.height = 'calc(82vw * 55 / 91)';
+      el.style.maxHeight = 'calc(380px * 55 / 91)';
+    }
+  });
+}  
+
+  // 90度ずつ回転（右回り・左回り）
+function rotateAdjust(delta) {
+  if (!isAdjusting) return;
+  adjustState.rotation = ((adjustState.rotation + delta) % 360 + 360) % 360;
+  applyAdjustTransform();
+}
 
 
 // ---------------------------------------------------------
