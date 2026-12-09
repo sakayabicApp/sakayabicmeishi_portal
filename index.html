@@ -2611,8 +2611,8 @@ function commitAdjustedImage() {
       const ctx = exportCanvas.getContext('2d');
 
       // 表示枠サイズを基準にして、表示座標 → 出力座標へ変換
-|       const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW; |
-|       const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH; |
+      const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW;
+      const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH;
       const ratioX = outW / dispW;
       const ratioY = outH / dispH;
 
