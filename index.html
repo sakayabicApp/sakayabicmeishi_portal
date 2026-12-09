@@ -1195,10 +1195,12 @@ body.adjust-mode #cancelAdjustBtn {
 
   <!-- 調整モード中：保存・キャンセルボタン -->
   <div id="adjustControls" style="display: none;">
-    <button id="rotateLeftBtn" type="button" onclick="rotateAdjust(-90)">↺</button>
-<button id="rotateRightBtn" type="button" onclick="rotateAdjust(90)">↻</button>
-    <button id="saveAdjustBtn" type="button">保存</button>
-    <button id="cancelAdjustBtn" type="button">キャンセル</button>
+    <button id="saveAdjustBtn" type="button">
+      保存
+    </button>
+    <button id="cancelAdjustBtn" type="button">
+      キャンセル
+    </button>
   </div>
 </div>
     <video id="video" playsinline autoplay></video>
@@ -2209,8 +2211,7 @@ function renderSinglePreview(side = viewingSide) {
   updatePreviewStatusText(targetSide, hasBack, false);
 }
 
-
-// 画像だけをくるっと裏返し、上部テキストは回転させず文言のみ即時切替
+// 画像とステータスの両方をくるっと裏返しながら表裏切替
 function flipPreviewSide(nextSide) {
   const guidePreview = document.getElementById('guidePreview');
   const hasBack = Boolean(capturedImages.front && capturedImages.back);
@@ -2222,10 +2223,10 @@ function flipPreviewSide(nextSide) {
   isFlipping = true;
   viewingSide = nextSide;
 
-  // ★ 上部テキストは回転させず、文言だけを即時変更
-  updatePreviewStatusText(nextSide, true, false);
+  // ステータス文言もアニメーション付きで同時にくるっと切替
+  updatePreviewStatusText(nextSide, true, true);
 
-  // 前半：画像の横幅を縮めて裏返す直前へ
+  // 前半：横幅を縮めて裏返す直前へ
   guidePreview.style.transition = 'transform 0.16s ease-in';
   guidePreview.style.transform = 'translate(-50%, -50%) scaleX(0.04)';
 
@@ -2250,10 +2251,9 @@ function handlePreviewToggleClick() {
   const nextSide = viewingSide === 'back' ? 'front' : 'back';
   flipPreviewSide(nextSide);
 }
-  
+
 document.getElementById('guidePreview')?.addEventListener('click', handlePreviewToggleClick);
 document.getElementById('status-message')?.addEventListener('click', handlePreviewToggleClick);
-
 function generateShortCardId() {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
@@ -2501,8 +2501,7 @@ let adjustTargetSide = 'front'; // 'front' または 'back'
 let adjustState = {
   scale: 1,
   tx: 0,
-  ty: 0,
-  rotation: 0   // 0, 90, 180, 270 のいずれか
+  ty: 0
 };
 
 // タッチ操作用の一時状態
@@ -2527,9 +2526,7 @@ function applyAdjustTransform() {
   if (!guidePreview) return;
   guidePreview.style.transition = 'none';
   guidePreview.style.transform =
-    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) ` +
-    `rotate(${adjustState.rotation}deg) scale(${adjustState.scale})`;
-  applyRotationFrame();
+    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) scale(${adjustState.scale})`;
 }
 
 // 調整モード開始
@@ -2588,7 +2585,6 @@ function exitAdjustMode(sideToShow = viewingSide) {
 }
 
 // 調整内容を画像（DataURL）へ焼き込み
-// 調整内容を画像（DataURL）へ焼き込み
 function commitAdjustedImage() {
   return new Promise((resolve) => {
     const guidePreview = document.getElementById('guidePreview');
@@ -2600,17 +2596,15 @@ function commitAdjustedImage() {
 
     const img = new Image();
     img.onload = () => {
-      // 90° / 270° のときは縦横を入れ替えて出力
-      const isQuarterTurn = (adjustState.rotation % 180) !== 0;
-      const outW = isQuarterTurn ? img.naturalHeight : img.naturalWidth;
-      const outH = isQuarterTurn ? img.naturalWidth : img.naturalHeight;
+      const outW = img.naturalWidth || 800;
+      const outH = img.naturalHeight || 484;
 
       const exportCanvas = document.createElement('canvas');
       exportCanvas.width = outW;
       exportCanvas.height = outH;
       const ctx = exportCanvas.getContext('2d');
 
-      // 表示枠サイズを基準にして、表示座標 → 出力座標へ変換
+      // 現在のscale影響を受けにくい表示枠サイズを基準にする
       const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW;
       const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH;
       const ratioX = outW / dispW;
@@ -2621,9 +2615,8 @@ function commitAdjustedImage() {
 
       ctx.save();
       ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
-      ctx.rotate(adjustState.rotation * Math.PI / 180);
       ctx.scale(adjustState.scale, adjustState.scale);
-      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2, img.naturalWidth, img.naturalHeight);
+      ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
       ctx.restore();
 
       resolve(exportCanvas.toDataURL('image/jpeg', 0.92));
@@ -2746,38 +2739,8 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('mouseup', () => {
   isMouseDragging = false;
-}); 
+});  
 
-// 回転角に応じてプレビュー枠の縦横比を変更
-function applyRotationFrame() {
-  const guidePreview = document.getElementById('guidePreview');
-  const guideFrame = document.getElementById('guide-frame');
-  const isQuarterTurn = (adjustState.rotation % 180) !== 0;
-
-  [guidePreview, guideFrame].forEach(el => {
-    if (!el) return;
-    if (isQuarterTurn) {
-      // 90° / 270°：縦長枠
-      el.style.width = 'calc(60vh * 55 / 91)';
-      el.style.maxWidth = '240px';
-      el.style.height = '60vh';
-      el.style.maxHeight = '400px';
-    } else {
-      // 0° / 180°：横長枠
-      el.style.width = '82vw';
-      el.style.maxWidth = '380px';
-      el.style.height = 'calc(82vw * 55 / 91)';
-      el.style.maxHeight = 'calc(380px * 55 / 91)';
-    }
-  });
-}  
-
-  // 90度ずつ回転（右回り・左回り）
-function rotateAdjust(delta) {
-  if (!isAdjusting) return;
-  adjustState.rotation = ((adjustState.rotation + delta) % 360 + 360) % 360;
-  applyAdjustTransform();
-}
 
 
 // ---------------------------------------------------------
