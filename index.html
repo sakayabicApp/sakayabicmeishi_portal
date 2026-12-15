@@ -2410,6 +2410,9 @@ function showActionUI() {
 
   console.log("現在の画像データ:", capturedImages);
 
+  // ★ 表面のみ・両面どちらの場合でも「調整」ボタンを表示する
+  if (adjustBtn) adjustBtn.style.display = 'flex';
+
   if (capturedImages.front && capturedImages.back) {
     // --- 両面とも撮影完了している場合 ---
     if (sendBtn) sendBtn.style.display = 'flex';
@@ -2417,7 +2420,6 @@ function showActionUI() {
     if (cancelBackBtn) cancelBackBtn.style.display = 'none';
     if (retryBackBtn) retryBackBtn.style.display = 'flex';
     if (retryAllBtn) retryAllBtn.style.display = 'flex';
-    if (adjustBtn) adjustBtn.style.display = 'flex';
   } else {
     // --- 表面だけ撮影した初期状態（またはやり直し後） ---
     if (sendBtn) sendBtn.style.display = 'flex';
