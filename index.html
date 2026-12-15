@@ -340,9 +340,19 @@ body.adjust-mode #cancelAdjustBtn {
 
   body.adjust-mode #adjustBtn,
   body.adjust-mode #actionBtns,
-  body.adjust-mode #controls {
+  body.adjust-mode #capture-btn {
     display: none !important;
   }
+
+  /* 調整モード中もコントロール親枠とモード切替ボタンは生かす */
+body.adjust-mode #controls {
+  pointer-events: none; /* 余計なタップを防止 */
+}
+
+body.adjust-mode #card-mode-selector {
+  pointer-events: auto; /* ボタンのみタップ可能に */
+  z-index: 35;          /* マスク枠より前面に出す */
+}
 
   /* ガイド枠・半透明マスク・プレビュー */
   #guide-frame {
@@ -3805,6 +3815,7 @@ function downloadVCard() {
 let currentCardMode = 'horizontal'; // 'horizontal' または 'vertical'
 
 // ★ モード切替処理
+// ★ モード切替処理（調整中にも完全連動）
 function switchCardMode(mode) {
   currentCardMode = mode;
   const guideFrame = document.getElementById('guide-frame');
@@ -3812,18 +3823,41 @@ function switchCardMode(mode) {
   const btnH = document.getElementById('modeHorizontalBtn');
   const btnV = document.getElementById('modeVerticalBtn');
 
+  // ボタンの見た目更新
   if (mode === 'vertical') {
-    guideFrame?.classList.add('vertical-mode');
-    guidePreview?.classList.add('vertical-mode');
     btnV?.classList.add('active');
     btnH?.classList.remove('active');
   } else {
-    guideFrame?.classList.remove('vertical-mode');
-    guidePreview?.classList.remove('vertical-mode');
     btnH?.classList.add('active');
     btnV?.classList.remove('active');
   }
-} 
+
+  // ★ 調整モード中の場合：adjustBaseMode を更新し、現在の回転角に合わせて枠を再判定
+  if (isAdjusting) {
+    adjustBaseMode = mode;
+    const isRotated90 = (adjustState.rotation === 90 || adjustState.rotation === 270);
+    const targetMode = isRotated90 
+      ? (adjustBaseMode === 'vertical' ? 'horizontal' : 'vertical')
+      : adjustBaseMode;
+
+    if (targetMode === 'vertical') {
+      guideFrame?.classList.add('vertical-mode');
+      guidePreview?.classList.add('vertical-mode');
+    } else {
+      guideFrame?.classList.remove('vertical-mode');
+      guidePreview?.classList.remove('vertical-mode');
+    }
+  } else {
+    // 通常撮影時
+    if (mode === 'vertical') {
+      guideFrame?.classList.add('vertical-mode');
+      guidePreview?.classList.add('vertical-mode');
+    } else {
+      guideFrame?.classList.remove('vertical-mode');
+      guidePreview?.classList.remove('vertical-mode');
+    }
+  }
+}
 // 修正後：#page-search のスクロールを監視するように変更
 const searchPage = document.getElementById('page-search');
 let lastScrollY = searchPage ? searchPage.scrollTop : 0;
