@@ -1153,6 +1153,30 @@ body.adjust-mode #cancelAdjustBtn {
     margin: 0;
     accent-color: #0d6efd;
   }
+#rotateLeftBtn,
+#rotateRightBtn {
+  margin-top: 10px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+  background: #334155;
+  border: 1.5px solid #94a3b8;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+body.adjust-mode #rotateLeftBtn,
+body.adjust-mode #rotateRightBtn {
+  opacity: 1 !important;
+  background: #334155 !important;
+  color: #ffffff !important;
+  border: 1.5px solid #cbd5e1 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important;
+}
+  
 </style>
   <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js"></script>
 
@@ -1194,13 +1218,12 @@ body.adjust-mode #cancelAdjustBtn {
   </button>
 
   <!-- 調整モード中：保存・キャンセルボタン -->
+  <!-- 調整モード中：回転・保存・キャンセルボタン -->
   <div id="adjustControls" style="display: none;">
-    <button id="saveAdjustBtn" type="button">
-      保存
-    </button>
-    <button id="cancelAdjustBtn" type="button">
-      キャンセル
-    </button>
+    <button id="rotateLeftBtn" type="button" onclick="rotateAdjust(-90)">↺ 左90°</button>
+    <button id="rotateRightBtn" type="button" onclick="rotateAdjust(90)">↻ 右90°</button>
+    <button id="saveAdjustBtn" type="button">保存</button>
+    <button id="cancelAdjustBtn" type="button">キャンセル</button>
   </div>
 </div>
     <video id="video" playsinline autoplay></video>
@@ -2504,7 +2527,9 @@ let adjustState = {
   scale: 1,
   tx: 0,
   ty: 0
+  rotation: 0 // ★ 追加 (0, 90, 180, 270)
 };
+let adjustBaseMode = 'horizontal'; // ★ 調整開始時の名刺向きを保持
 
 // タッチ操作用の一時状態
 let touchGesture = {
@@ -2527,10 +2552,39 @@ function applyAdjustTransform() {
   const guidePreview = document.getElementById('guidePreview');
   if (!guidePreview) return;
   guidePreview.style.transition = 'none';
+    // ★ rotate(deg) を追加
   guidePreview.style.transform =
-    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) scale(${adjustState.scale})`;
+    `translate(-50%, -50%) translate(${adjustState.tx}px, ${adjustState.ty}px) scale(${adjustState.scale}) rotate(${adjustState.rotation}deg)`;
 }
 
+// ★ 追加: 90度回転ボタンの処理
+function rotateAdjust(delta) {
+  if (!isAdjusting) return;
+  
+  // 角度を更新（0, 90, 180, 270 のサイクル）
+  adjustState.rotation = (adjustState.rotation + delta + 360) % 360;
+  
+  // 90°または270°回転時は、縦横枠を反転させる
+  const isRotated90 = (adjustState.rotation === 90 || adjustState.rotation === 270);
+  const targetMode = isRotated90 
+    ? (adjustBaseMode === 'vertical' ? 'horizontal' : 'vertical')
+    : adjustBaseMode;
+    
+  const guideFrame = document.getElementById('guide-frame');
+  const guidePreview = document.getElementById('guidePreview');
+  
+  if (targetMode === 'vertical') {
+    guideFrame?.classList.add('vertical-mode');
+    guidePreview?.classList.add('vertical-mode');
+  } else {
+    guideFrame?.classList.remove('vertical-mode');
+    guidePreview?.classList.remove('vertical-mode');
+  }
+  
+  applyAdjustTransform();
+}
+  
+// 調整モード開始
 // 調整モード開始
 function enterAdjustMode() {
   const guidePreview = document.getElementById('guidePreview');
@@ -2543,7 +2597,8 @@ function enterAdjustMode() {
 
   isAdjusting = true;
   adjustTargetSide = targetSide;
-  adjustState = { scale: 1, tx: 0, ty: 0 };
+  adjustBaseMode = currentCardMode; // ★ 調整開始時のモードを記憶
+  adjustState = { scale: 1, tx: 0, ty: 0, rotation: 0 }; // ★ rotationを初期化
 
   document.body.classList.add('adjust-mode');
   guidePreview.classList.add('adjust-target');
@@ -2559,18 +2614,27 @@ function enterAdjustMode() {
   if (statusEl) {
     statusEl.classList.remove('detected');
     const sideLabel = targetSide === 'back' ? '裏面' : '表面';
-    statusEl.textContent = `${sideLabel}を調整中（ピンチで拡大縮小・ドラッグで移動）`;
+    statusEl.textContent = `${sideLabel}を調整中（ピンチ拡大縮小・回転・ドラッグ移動）`;
   }
 }
 
-// 調整モード終了（通常プレビューへ復帰）
+// 調整モード終了
 function exitAdjustMode(sideToShow = viewingSide) {
   const guidePreview = document.getElementById('guidePreview');
   const guideFrame = document.getElementById('guide-frame');
 
   isAdjusting = false;
   touchGesture.mode = null;
-  adjustState = { scale: 1, tx: 0, ty: 0 };
+  adjustState = { scale: 1, tx: 0, ty: 0, rotation: 0 };
+
+  // ★ 枠の向きを開始時の通常状態（currentCardMode）に戻す
+  if (currentCardMode === 'vertical') {
+    guideFrame?.classList.add('vertical-mode');
+    guidePreview?.classList.add('vertical-mode');
+  } else {
+    guideFrame?.classList.remove('vertical-mode');
+    guidePreview?.classList.remove('vertical-mode');
+  }
 
   document.body.classList.remove('adjust-mode');
   if (adjustControls) adjustControls.style.display = 'none';
@@ -2586,6 +2650,7 @@ function exitAdjustMode(sideToShow = viewingSide) {
   showActionUI();
 }
 
+
 // 調整内容を画像（DataURL）へ焼き込み
 function commitAdjustedImage() {
   return new Promise((resolve) => {
@@ -2598,15 +2663,19 @@ function commitAdjustedImage() {
 
     const img = new Image();
     img.onload = () => {
-      const outW = img.naturalWidth || 800;
-      const outH = img.naturalHeight || 484;
+      // 90度または270度回転している場合、出力Canvasの縦横サイズを入れ替える
+      const isRotated90 = (adjustState.rotation === 90 || adjustState.rotation === 270);
+      const originalW = img.naturalWidth || 800;
+      const originalH = img.naturalHeight || 484;
+
+      const outW = isRotated90 ? originalH : originalW;
+      const outH = isRotated90 ? originalW : originalH;
 
       const exportCanvas = document.createElement('canvas');
       exportCanvas.width = outW;
       exportCanvas.height = outH;
       const ctx = exportCanvas.getContext('2d');
 
-      // 現在のscale影響を受けにくい表示枠サイズを基準にする
       const dispW = guidePreview.clientWidth || guidePreview.getBoundingClientRect().width || outW;
       const dispH = guidePreview.clientHeight || guidePreview.getBoundingClientRect().height || outH;
       const ratioX = outW / dispW;
@@ -2616,9 +2685,12 @@ function commitAdjustedImage() {
       ctx.fillRect(0, 0, outW, outH);
 
       ctx.save();
+      // 中心を基準に変形を適用
       ctx.translate(outW / 2 + adjustState.tx * ratioX, outH / 2 + adjustState.ty * ratioY);
+      ctx.rotate((adjustState.rotation * Math.PI) / 180);
       ctx.scale(adjustState.scale, adjustState.scale);
-      ctx.drawImage(img, -outW / 2, -outH / 2, outW, outH);
+      // 元画像を中心に合わせて描画（回転前の幅・高さを指定）
+      ctx.drawImage(img, -originalW / 2, -originalH / 2, originalW, originalH);
       ctx.restore();
 
       resolve(exportCanvas.toDataURL('image/jpeg', 0.92));
