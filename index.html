@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>酒ゃビック名刺管理システム</title>
   <!-- ★ ファビコンの設定 -->
-  <link rel="icon" type="image/png" href="./favicon.png">
+  <!-- ★ 通常のブラウザ用ファビコン -->
+<link rel="icon" type="image/png" href="./favicon.png">
+
+<!-- ★ スマホの「ホーム画面に追加」用アイコン（推奨） -->
+<link rel="apple-touch-icon" href="./favicon.png">
+  
 <style>
   /* ---------------------------------------------------------
 1. 変数・全体基本設定
@@ -2526,7 +2531,7 @@ let adjustTargetSide = 'front'; // 'front' または 'back'
 let adjustState = {
   scale: 1,
   tx: 0,
-  ty: 0
+  ty: 0,
   rotation: 0 // ★ 追加 (0, 90, 180, 270)
 };
 let adjustBaseMode = 'horizontal'; // ★ 調整開始時の名刺向きを保持
