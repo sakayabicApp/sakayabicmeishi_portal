@@ -350,6 +350,14 @@ body.adjust-mode #controls {
   z-index: 35 !important;
   pointer-events: none; /* 余白部分の誤タップ防止 */
 }
+/* ★ 重要: アクションボタンが消えても、モード切替ボタンが下に落ちないように
+   シャッターボタンと同じ高さの枠（min-height: 72px）の位置を維持する */
+body.adjust-mode #controls > div:first-child {
+  position: absolute;
+  bottom: 25px; /* 通常時の表示位置に完全固定 */
+  left: 0;
+  width: 100%;
+}  
 
 /* 2. モード切替ボタンをくっきり前面に表示し、タップ可能にする */
 body.adjust-mode #card-mode-selector {
