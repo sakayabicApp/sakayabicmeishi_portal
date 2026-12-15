@@ -7,7 +7,6 @@
   <!-- ★ ファビコンの設定 -->
   <!-- ★ 通常のブラウザ用ファビコン -->
 <link rel="icon" type="image/png" href="./favicon.png">
-
 <!-- ★ スマホの「ホーム画面に追加」用アイコン（推奨） -->
 <link rel="apple-touch-icon" href="./favicon.png">
   
@@ -345,14 +344,33 @@ body.adjust-mode #cancelAdjustBtn {
   }
 
   /* 調整モード中もコントロール親枠とモード切替ボタンは生かす */
+
+/* 1. 調整モード中は #controls 全体をマスク(z-index:26)より手前に引き上げる */
 body.adjust-mode #controls {
-  pointer-events: none; /* 余計なタップを防止 */
+  z-index: 35 !important;
+  pointer-events: none; /* 余白部分の誤タップ防止 */
 }
 
+/* 2. モード切替ボタンをくっきり前面に表示し、タップ可能にする */
 body.adjust-mode #card-mode-selector {
-  pointer-events: auto; /* ボタンのみタップ可能に */
-  z-index: 35;          /* マスク枠より前面に出す */
+  pointer-events: auto;
+  z-index: 36 !important;
 }
+
+  /* 3. マスクの暗さに負けないよう、ボタンの背景と影を調整モード専用にくっきりさせる */
+body.adjust-mode .mode-select-btn {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5) !important;
+  opacity: 1 !important;
+}
+
+/* 4. アクティブな方のボタン（青色）も明るく強調 */
+body.adjust-mode .mode-select-btn.active {
+  background: var(--primary) !important;
+  border-color: #818cf8 !important;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.6) !important;
+} 
 
   /* ガイド枠・半透明マスク・プレビュー */
   #guide-frame {
